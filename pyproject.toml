@@ -1,0 +1,16 @@
+[project]
+name = "hybrid-rag-api"
+version = "1.0.0"
+description = "Hybrid RAG REST API with BM25 + vector retrieval, prompt-injection guardrails, conversation memory, and pluggable LLM backends."
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
