@@ -1,6 +1,11 @@
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+SUPPORTED_SUFFIXES = frozenset({".md", ".txt"})
 
 
 @dataclass(frozen=True)
@@ -11,22 +16,62 @@ class DocumentChunk:
     content: str
 
 
+class DocsDirNotAllowedError(ValueError):
+    """The requested directory is outside the allowed documentation root."""
+
+
+class DocsDirNotFoundError(ValueError):
+    """The requested directory is allowed but does not exist."""
+
+
 _HEADING_RE = re.compile(r"^(#{1,3})\s+(.+)$")
+_FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
+
+
+def resolve_docs_dir(requested: str, allowed_root: str | Path) -> Path:
+    """Resolve a caller-supplied directory, refusing anything outside `allowed_root`.
+
+    Symlinks and `..` are resolved before the check. Containment is verified before existence, so
+    a caller cannot use the error to probe which paths exist outside the root.
+    """
+    root = Path(allowed_root).resolve()
+    try:
+        target = Path(requested).resolve()
+        if not target.is_relative_to(root):
+            raise DocsDirNotAllowedError("docs_dir must be inside the configured DOCS_DIR")
+        is_directory = target.is_dir()
+    except DocsDirNotAllowedError:
+        raise
+    except (OSError, RuntimeError, ValueError) as exc:  # NUL bytes, symlink loops, long names
+        raise DocsDirNotAllowedError("docs_dir is not a valid path") from exc
+    if not is_directory:
+        raise DocsDirNotFoundError("docs_dir does not exist or is not a directory")
+    return target
 
 
 def split_markdown_sections(text: str, default_section: str) -> list[tuple[str, str]]:
-    """Split markdown text by headings while preserving section titles."""
+    """Split markdown text by H1-H3 headings, ignoring `#` lines inside fenced code blocks."""
     sections: list[tuple[str, str]] = []
     current_title = default_section
     current_lines: list[str] = []
+    open_fence: str | None = None
 
     for line in text.splitlines():
-        match = _HEADING_RE.match(line.strip())
-        if match:
+        stripped = line.strip()
+        fence = _FENCE_RE.match(stripped)
+        if fence:
+            marker = fence.group(1)
+            if open_fence is None:
+                open_fence = marker
+            elif marker.startswith(open_fence):
+                open_fence = None
+
+        heading = _HEADING_RE.match(stripped) if open_fence is None else None
+        if heading:
             body = "\n".join(current_lines).strip()
             if body:
                 sections.append((current_title, body))
-            current_title = match.group(2).strip()
+            current_title = heading.group(2).strip()
             current_lines = []
         else:
             current_lines.append(line)
@@ -39,31 +84,47 @@ def split_markdown_sections(text: str, default_section: str) -> list[tuple[str, 
 
 
 def chunk_text(text: str, chunk_size: int = 500, chunk_overlap: int = 80) -> list[str]:
-    """Split text into overlapping character chunks aligned to word boundaries."""
-    cleaned = re.sub(r"\n{3,}", "\n\n", text).strip()
-    if not cleaned:
-        return []
-    if len(cleaned) <= chunk_size:
-        return [cleaned]
+    """Split text into overlapping chunks of at most `chunk_size` characters.
 
+    Chunks start and end at word boundaries; only a word longer than a chunk is cut.
+    """
+    if chunk_size <= 0 or not 0 <= chunk_overlap < chunk_size:
+        raise ValueError("chunk_overlap must be >= 0 and smaller than chunk_size")
+
+    cleaned = re.sub(r"\n{3,}", "\n\n", text).strip()
     chunks: list[str] = []
     start = 0
-    step_floor = max(1, chunk_size - chunk_overlap)
 
-    while start < len(cleaned):
-        end = min(len(cleaned), start + chunk_size)
-        if end < len(cleaned):
-            split_at = cleaned.rfind(" ", start, end)
-            if split_at > start + step_floor // 2:
-                end = split_at
-        piece = cleaned[start:end].strip()
-        if piece:
-            chunks.append(piece)
-        if end >= len(cleaned):
-            break
-        start = max(start + 1, end - chunk_overlap)
+    while len(cleaned) - start > chunk_size:
+        end = start + chunk_size
+        for candidate in range(end, start, -1):
+            if cleaned[candidate].isspace():
+                end = candidate
+                break
+        chunks.append(cleaned[start:end].strip())
 
-    return chunks
+        # A large overlap must not stop the window from moving forward.
+        start = max(end - chunk_overlap, start + 1)
+        for candidate in range(start - 1, end + 1):
+            if cleaned[candidate].isspace():
+                start = candidate + 1
+                break
+
+    chunks.append(cleaned[start:].strip())
+    return [chunk for chunk in chunks if chunk]
+
+
+def _find_documents(root: Path) -> list[Path]:
+    resolved_root = root.resolve()
+    documents = []
+    for path in sorted(root.rglob("*")):
+        if path.suffix.lower() not in SUPPORTED_SUFFIXES or not path.is_file():
+            continue
+        if not path.resolve().is_relative_to(resolved_root):
+            logger.warning("Skipping %s: symlink points outside the docs directory", path.name)
+            continue
+        documents.append(path)
+    return documents
 
 
 def load_directory(
@@ -71,28 +132,25 @@ def load_directory(
     chunk_size: int = 500,
     chunk_overlap: int = 80,
 ) -> list[DocumentChunk]:
-    """Load all .md and .txt files in a directory into indexed DocumentChunk items."""
+    """Load every .md and .txt file under a directory as DocumentChunk items."""
     root = Path(docs_dir)
-    if not root.exists() or not root.is_dir():
+    if not root.is_dir():
+        logger.warning("Docs directory not found, nothing to index")
         return []
 
     chunks: list[DocumentChunk] = []
-    files = sorted(
-        p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in {".md", ".txt"}
-    )
-
-    for file_path in files:
-        raw = file_path.read_text(encoding="utf-8").strip()
-        if not raw:
-            continue
+    for file_path in _find_documents(root):
         rel_source = file_path.relative_to(root).as_posix()
-        sections = split_markdown_sections(raw, default_section=file_path.stem)
+        try:
+            # utf-8-sig drops the BOM, which would otherwise hide a heading on the first line.
+            raw = file_path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError) as exc:
+            logger.warning("Skipping %s: %s", rel_source, type(exc).__name__)
+            continue
+
         idx = 0
-        for section_title, section_body in sections:
-            pieces = chunk_text(
-                section_body, chunk_size=chunk_size, chunk_overlap=chunk_overlap
-            )
-            for piece in pieces:
+        for section_title, section_body in split_markdown_sections(raw, file_path.stem):
+            for piece in chunk_text(section_body, chunk_size, chunk_overlap):
                 chunks.append(
                     DocumentChunk(
                         chunk_id=f"{rel_source}#chunk-{idx}",
