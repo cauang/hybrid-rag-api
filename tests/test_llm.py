@@ -1,0 +1,119 @@
+import json
+
+import httpx
+import pytest
+
+from src.ingestion.loader import DocumentChunk
+from src.services.conversation.memory import ConversationTurn
+from src.services.llm.client import (
+    ExtractiveLLMClient,
+    OllamaLLMClient,
+    OpenAICompatibleLLMClient,
+    build_llm_client,
+)
+from src.services.llm.prompts import build_rag_prompt
+from src.services.rag_pipeline import RAGPipeline
+from src.services.retrieval.hybrid_index import RetrievalHit
+
+HIT = RetrievalHit(DocumentChunk("d.md#chunk-0", "d.md", "Rollback", "Leva 15 s."), 1.0, 0.5, 0.03)
+QUESTION = "Quanto tempo leva um rollback?"
+
+
+def _ollama(handler) -> OllamaLLMClient:
+    return OllamaLLMClient("http://ollama/", "llama", transport=httpx.MockTransport(handler))
+
+
+def _openai(handler, api_key: str = "test-key") -> OpenAICompatibleLLMClient:
+    transport = httpx.MockTransport(handler)
+    return OpenAICompatibleLLMClient("http://llm/v1", api_key, "gpt", transport=transport)
+
+
+def test_prompt_contains_context_question_and_only_the_recent_history():
+    history = [ConversationTurn("user", f"turno {i}") for i in range(6)]
+    prompt = build_rag_prompt("E agora?", [HIT], history)
+    assert "[1] Fonte: d.md (Rollback)\nLeva 15 s." in prompt
+    assert "E agora?" in prompt
+    assert "turno 5" in prompt and "turno 1" not in prompt
+
+
+def test_extractive_client_quotes_sources():
+    reply = ExtractiveLLMClient().generate("q", [HIT])
+    assert "Rollback (d.md): Leva 15 s." in reply
+    assert "Não encontrei" in ExtractiveLLMClient().generate("q", [])
+
+
+def test_ollama_client_request_and_response():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url == "http://ollama/api/chat"
+        body = json.loads(request.content)
+        assert body["model"] == "llama" and body["stream"] is False
+        assert [m["role"] for m in body["messages"]] == ["system", "user"]
+        return httpx.Response(200, json={"message": {"content": " 15 segundos "}})
+
+    assert _ollama(handler).generate("q", [HIT]) == "15 segundos"
+
+
+def test_openai_client_request_and_response():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url == "http://llm/v1/chat/completions"
+        assert request.headers["Authorization"] == "Bearer test-key"
+        return httpx.Response(200, json={"choices": [{"message": {"content": "15 segundos"}}]})
+
+    assert _openai(handler).generate("q", [HIT]) == "15 segundos"
+
+
+def test_openai_client_requires_a_key():
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        _openai(lambda _: httpx.Response(200), api_key="").generate("q", [HIT])
+
+
+@pytest.mark.parametrize(
+    "client",
+    [
+        _ollama(lambda _: httpx.Response(503)),
+        _ollama(lambda _: httpx.Response(200, json={"message": {"content": ""}})),
+        _openai(lambda _: httpx.Response(200, json={"choices": [{"message": {"content": None}}]})),
+        _openai(lambda _: httpx.Response(200, json={"choices": []})),
+    ],
+    ids=["http-error", "empty-answer", "null-answer", "no-choices"],
+)
+def test_pipeline_falls_back_to_quoting_sources(make_settings, client):
+    pipeline = RAGPipeline(make_settings(), llm_client=client)
+    pipeline.ingest_directory()
+    result = pipeline.answer(QUESTION)
+    assert result.provider == "extractive_fallback"
+    assert result.sources
+    assert "15 segundos" in result.answer
+
+
+def test_fallback_answers_are_not_cached(make_settings):
+    replies = iter(
+        [httpx.Response(503), httpx.Response(200, json={"message": {"content": "do modelo"}})]
+    )
+    pipeline = RAGPipeline(make_settings(), llm_client=_ollama(lambda _: next(replies)))
+    pipeline.ingest_directory()
+
+    assert pipeline.answer(QUESTION).provider == "extractive_fallback"
+    recovered = pipeline.answer(QUESTION)
+    assert (recovered.answer, recovered.cached) == ("do modelo", False)
+    assert pipeline.answer(QUESTION).cached is True
+
+
+def test_session_history_reaches_the_model(make_settings):
+    prompts = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        prompts.append(json.loads(request.content)["messages"][1]["content"])
+        return httpx.Response(200, json={"message": {"content": "resposta"}})
+
+    pipeline = RAGPipeline(make_settings(), llm_client=_ollama(handler))
+    pipeline.ingest_directory()
+    pipeline.answer(QUESTION, session_id="s")
+    pipeline.answer("Como configurar variáveis de ambiente?", session_id="s")
+    assert QUESTION not in prompts[0].split("Pergunta do usuário")[0]
+    assert QUESTION in prompts[1]
+
+
+def test_build_llm_client_selects_the_provider(make_settings):
+    for provider in ("extractive", "ollama", "openai"):
+        assert build_llm_client(make_settings(llm_provider=provider)).provider_name == provider

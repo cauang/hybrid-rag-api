@@ -1,3 +1,5 @@
+import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -10,11 +12,11 @@ from src.services.rag_pipeline import RAGPipeline
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or get_settings()
+    logging.basicConfig(level=cfg.log_level.upper())
     pipeline = RAGPipeline(settings=cfg)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        app.state.pipeline = pipeline
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         pipeline.ingest_directory()
         yield
 
@@ -22,8 +24,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title=cfg.app_name,
         version=cfg.app_version,
         description=(
-            "REST API de RAG hibrido (BM25 + busca vetorial TF-IDF com RRF), "
-            "protecao contra prompt injection, memoria de sessao, cache TTL e LLM plugavel."
+            "API de perguntas e respostas sobre documentação. Funde BM25 com similaridade de "
+            "cosseno (TF-IDF por padrão, embeddings do Ollama opcionais) via Reciprocal Rank "
+            "Fusion."
         ),
         lifespan=lifespan,
     )
@@ -32,7 +35,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origins_list,
-        allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )

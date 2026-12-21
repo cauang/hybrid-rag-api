@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from src.services.retrieval.hybrid_index import RetrievalHit
+from src.services.retrieval.hybrid_index import TFIDF_BACKEND, RetrievalHit
 
 
 @dataclass(frozen=True)
@@ -12,16 +12,24 @@ class RelevanceAssessment:
 
 def evaluate_relevance(
     hits: list[RetrievalHit],
-    min_score: float = 0.12,
+    min_score: float = 0.10,
+    min_dense_score: float = 0.5,
 ) -> RelevanceAssessment:
-    """Gate out weak retrieval hits to reduce hallucinations on out-of-scope questions."""
-    if not hits:
-        return RelevanceAssessment(is_relevant=False, filtered_hits=[], top_score=0.0)
+    """Drop weak hits so that out-of-scope questions are refused instead of answered.
 
-    filtered = [hit for hit in hits if hit.vector_score >= min_score or hit.bm25_score >= 1.0]
-    top_score = hits[0].hybrid_score
+    The gate reads the cosine similarity, never the RRF score: RRF only encodes positions, so the
+    best hit for an absurd question scores as high as the best hit for a perfect one. Raw BM25 is
+    not used either, because it has no upper bound and grows with corpus size. Sparse and dense
+    cosines live on different scales, hence the two thresholds.
+    """
+    filtered = [
+        hit
+        for hit in hits
+        if hit.vector_score
+        >= (min_score if hit.vector_backend == TFIDF_BACKEND else min_dense_score)
+    ]
     return RelevanceAssessment(
         is_relevant=bool(filtered),
         filtered_hits=filtered,
-        top_score=top_score,
+        top_score=max((hit.vector_score for hit in hits), default=0.0),
     )

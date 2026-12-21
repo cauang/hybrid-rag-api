@@ -1,16 +1,31 @@
 [project]
 name = "hybrid-rag-api"
-version = "1.0.0"
-description = "Hybrid RAG REST API with BM25 + vector retrieval, prompt-injection guardrails, conversation memory, and pluggable LLM backends."
+version = "1.1.0"
+description = "RAG REST API fusing BM25 with TF-IDF or Ollama embeddings through Reciprocal Rank Fusion."
+readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
 
+[tool.coverage.run]
+branch = true
+source = ["src", "evaluation"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true
+
+[tool.mypy]
+files = ["src", "evaluation"]
+strict = true
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "W"]
+select = ["E", "F", "I", "W", "B", "UP"]

@@ -1,15 +1,34 @@
-from dataclasses import dataclass
+import logging
+from dataclasses import dataclass, replace
 
 from src.core.config import Settings
-from src.ingestion.loader import DocumentChunk, load_directory
+from src.ingestion.loader import DocumentChunk, load_directory, resolve_docs_dir
 from src.services.conversation.cache import TTLCache
 from src.services.conversation.memory import ConversationMemory
 from src.services.llm.client import BaseLLMClient, ExtractiveLLMClient, build_llm_client
 from src.services.nlp.intent import UserIntent, classify_intent
 from src.services.nlp.sanitizer import sanitize_user_input
 from src.services.nlp.tokenizer import normalize_text
+from src.services.retrieval.embeddings import Embedder, build_embedder
 from src.services.retrieval.hybrid_index import HybridIndex, RetrievalHit
 from src.services.retrieval.relevance import evaluate_relevance
+
+logger = logging.getLogger(__name__)
+
+_BLOCKED_REPLY = "Sua mensagem foi bloqueada pelas regras de segurança da API."
+_EMPTY_REPLY = "Envie uma pergunta válida para pesquisar na base de conhecimento."
+_NOT_FOUND_REPLY = (
+    "Não encontrei trechos relevantes na base de conhecimento para responder "
+    "a essa pergunta com segurança."
+)
+_SMALL_TALK_REPLIES = {
+    UserIntent.GREETING: "Olá! Posso responder dúvidas sobre a documentação indexada na API.",
+    UserIntent.THANKS: "De nada! Se tiver outra dúvida sobre a documentação, pode mandar.",
+    UserIntent.HELP: (
+        "Envie uma pergunta sobre a documentação. Eu busco nos documentos indexados e cito "
+        "as fontes."
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -23,16 +42,20 @@ class ChatResult:
 
 
 class RAGPipeline:
-    """End-to-end Hybrid RAG pipeline with security sanitization, caching, and memory."""
+    """Sanitize, retrieve, gate by relevance and answer, with response cache and session memory."""
 
     def __init__(
         self,
         settings: Settings,
         llm_client: BaseLLMClient | None = None,
+        embedder: Embedder | None = None,
     ) -> None:
         self.settings = settings
-        self.index = HybridIndex()
-        self.memory = ConversationMemory(max_turns=settings.memory_max_turns)
+        self.index = HybridIndex(embedder=embedder or build_embedder(settings))
+        self.memory = ConversationMemory(
+            max_turns=settings.memory_max_turns,
+            max_sessions=settings.memory_max_sessions,
+        )
         self.cache: TTLCache[ChatResult] = TTLCache(
             ttl_seconds=settings.cache_ttl_seconds,
             max_items=settings.cache_max_items,
@@ -41,17 +64,25 @@ class RAGPipeline:
         self._fallback_llm = ExtractiveLLMClient()
 
     def ingest_directory(self, docs_dir: str | None = None) -> int:
-        target_dir = docs_dir or self.settings.docs_dir
-        chunks = load_directory(
-            docs_dir=target_dir,
-            chunk_size=self.settings.chunk_size,
-            chunk_overlap=self.settings.chunk_overlap,
+        """Rebuild the index from DOCS_DIR, or from a directory inside it when one is given."""
+        target = (
+            resolve_docs_dir(docs_dir, allowed_root=self.settings.docs_dir)
+            if docs_dir
+            else self.settings.docs_dir
         )
-        return self.ingest_chunks(chunks)
+        return self.ingest_chunks(
+            load_directory(
+                docs_dir=target,
+                chunk_size=self.settings.chunk_size,
+                chunk_overlap=self.settings.chunk_overlap,
+            )
+        )
 
     def ingest_chunks(self, chunks: list[DocumentChunk]) -> int:
+        count = self.index.build(chunks)
         self.cache.clear()
-        return self.index.build(chunks)
+        logger.info("Indexed %d chunks (vector backend: %s)", count, self.index.vector_backend)
+        return count
 
     def search(self, query: str, top_k: int | None = None) -> list[RetrievalHit]:
         return self.index.search(query=query, top_k=top_k or self.settings.top_k)
@@ -59,109 +90,63 @@ class RAGPipeline:
     def answer(self, message: str, session_id: str | None = None) -> ChatResult:
         sanitized = sanitize_user_input(message)
         if sanitized.is_blocked:
-            reason_msg = (
-                "Sua mensagem foi bloqueada pelas regras de seguranca da API."
-                if sanitized.reason == "prompt_injection_detected"
-                else "Envie uma pergunta valida para pesquisar na base de conhecimento."
-            )
-            return ChatResult(
-                answer=reason_msg,
-                intent="blocked",
-                sources=[],
-                cached=False,
-                blocked=True,
-                provider=self.llm_client.provider_name,
+            is_injection = sanitized.reason == "prompt_injection_detected"
+            return self._reply_without_sources(
+                _BLOCKED_REPLY if is_injection else _EMPTY_REPLY, intent="blocked", blocked=True
             )
 
-        cleaned = sanitized.cleaned_text
-        intent = classify_intent(cleaned)
-        if intent == UserIntent.GREETING:
-            return ChatResult(
-                answer="Ola! Posso responder duvidas sobre a documentacao indexada na API.",
-                intent=intent.value,
-                sources=[],
-                cached=False,
-                blocked=False,
-                provider=self.llm_client.provider_name,
-            )
-        if intent == UserIntent.THANKS:
-            return ChatResult(
-                answer="De nada! Se tiver outra duvida sobre a documentacao, pode mandar.",
-                intent=intent.value,
-                sources=[],
-                cached=False,
-                blocked=False,
-                provider=self.llm_client.provider_name,
-            )
-        if intent == UserIntent.HELP:
-            return ChatResult(
-                answer=(
-                    "Envie uma pergunta sobre autenticacao, planos, deployments ou "
-                    "resolucao de problemas. Eu busco nos documentos indexados e cito as fontes."
-                ),
-                intent=intent.value,
-                sources=[],
-                cached=False,
-                blocked=False,
-                provider=self.llm_client.provider_name,
-            )
+        question = sanitized.cleaned_text
+        intent = classify_intent(question)
+        if intent in _SMALL_TALK_REPLIES:
+            return self._reply_without_sources(_SMALL_TALK_REPLIES[intent], intent=intent.value)
 
-        cache_key = normalize_text(cleaned)
+        # The generation keeps an answer computed during a reindex from outliving the old index.
+        cache_key = f"{self.index.generation}:{normalize_text(question)}"
         if not session_id:
             cached = self.cache.get(cache_key)
             if cached is not None:
-                return ChatResult(
-                    answer=cached.answer,
-                    intent=cached.intent,
-                    sources=cached.sources,
-                    cached=True,
-                    blocked=False,
-                    provider=cached.provider,
-                )
+                return replace(cached, cached=True)
 
-        hits = self.search(cleaned)
-        relevance = evaluate_relevance(hits, min_score=self.settings.min_relevance_score)
+        relevance = evaluate_relevance(
+            self.search(question),
+            min_score=self.settings.min_relevance_score,
+            min_dense_score=self.settings.min_dense_relevance_score,
+        )
         if not relevance.is_relevant:
-            return ChatResult(
-                answer=(
-                    "Nao encontrei trechos relevantes na base de conhecimento para responder "
-                    "a essa pergunta com seguranca."
-                ),
-                intent=intent.value,
-                sources=[],
-                cached=False,
-                blocked=False,
-                provider=self.llm_client.provider_name,
-            )
+            return self._reply_without_sources(_NOT_FOUND_REPLY, intent=intent.value)
 
+        hits = relevance.filtered_hits
         history = self.memory.get_history(session_id) if session_id else None
-        provider_used = self.llm_client.provider_name
+        provider = self.llm_client.provider_name
+        used_fallback = False
         try:
-            reply = self.llm_client.generate(
-                question=cleaned,
-                hits=relevance.filtered_hits,
-                history=history,
-            )
-        except Exception:
-            reply = self._fallback_llm.generate(
-                question=cleaned,
-                hits=relevance.filtered_hits,
-                history=history,
-            )
-            provider_used = f"{self._fallback_llm.provider_name}_fallback"
+            reply = self.llm_client.generate(question=question, hits=hits, history=history)
+        except Exception as exc:  # any provider failure degrades to quoting the sources
+            logger.warning("LLM provider %s failed, using fallback: %s", provider, exc)
+            reply = self._fallback_llm.generate(question=question, hits=hits, history=history)
+            provider = f"{self._fallback_llm.provider_name}_fallback"
+            used_fallback = True
 
         result = ChatResult(
             answer=reply,
             intent=intent.value,
-            sources=relevance.filtered_hits,
+            sources=hits,
             cached=False,
             blocked=False,
-            provider=provider_used,
+            provider=provider,
         )
-
         if session_id:
-            self.memory.add_exchange(session_id, cleaned, reply)
-        else:
+            self.memory.add_exchange(session_id, question, reply)
+        elif not used_fallback:  # a transient outage must not be served for a whole TTL
             self.cache.set(cache_key, result)
-
         return result
+
+    def _reply_without_sources(self, answer: str, intent: str, blocked: bool = False) -> ChatResult:
+        return ChatResult(
+            answer=answer,
+            intent=intent,
+            sources=[],
+            cached=False,
+            blocked=blocked,
+            provider=self.llm_client.provider_name,
+        )

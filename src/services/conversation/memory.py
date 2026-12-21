@@ -1,4 +1,5 @@
-from collections import defaultdict, deque
+import threading
+from collections import OrderedDict, deque
 from dataclasses import dataclass
 
 
@@ -9,23 +10,27 @@ class ConversationTurn:
 
 
 class ConversationMemory:
-    """Bounded per-session conversation history."""
+    """Recent turns per session, bounded in turns and in sessions (least recently used go first)."""
 
-    def __init__(self, max_turns: int = 6) -> None:
+    def __init__(self, max_turns: int = 6, max_sessions: int = 1000) -> None:
         self._max_messages = max(2, max_turns * 2)
-        self._sessions: dict[str, deque[ConversationTurn]] = defaultdict(
-            lambda: deque(maxlen=self._max_messages)
-        )
+        self._max_sessions = max_sessions
+        self._sessions: OrderedDict[str, deque[ConversationTurn]] = OrderedDict()
+        self._lock = threading.Lock()
 
     def add_exchange(self, session_id: str, user_message: str, assistant_message: str) -> None:
-        history = self._sessions[session_id]
-        history.append(ConversationTurn(role="user", content=user_message))
-        history.append(ConversationTurn(role="assistant", content=assistant_message))
+        with self._lock:
+            history = self._sessions.setdefault(session_id, deque(maxlen=self._max_messages))
+            history.append(ConversationTurn(role="user", content=user_message))
+            history.append(ConversationTurn(role="assistant", content=assistant_message))
+            self._sessions.move_to_end(session_id)
+            while len(self._sessions) > self._max_sessions:
+                self._sessions.popitem(last=False)
 
     def get_history(self, session_id: str) -> list[ConversationTurn]:
-        if session_id not in self._sessions:
-            return []
-        return list(self._sessions[session_id])
+        with self._lock:
+            return list(self._sessions.get(session_id, ()))
 
     def clear(self, session_id: str) -> None:
-        self._sessions.pop(session_id, None)
+        with self._lock:
+            self._sessions.pop(session_id, None)

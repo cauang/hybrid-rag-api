@@ -6,9 +6,12 @@ class SourceItem(BaseModel):
     source: str
     section: str
     excerpt: str
-    bm25_score: float
-    vector_score: float
-    hybrid_score: float
+    bm25_score: float = Field(description="Raw BM25 score, unbounded")
+    vector_score: float = Field(description="Cosine similarity computed by `vector_backend`")
+    hybrid_score: float = Field(
+        description="Reciprocal Rank Fusion score. Only orders results, not a relevance measure"
+    )
+    vector_backend: str = Field(description="`tfidf` (sparse) or `ollama:<model>` (dense)")
 
 
 class ChatRequest(BaseModel):
@@ -38,7 +41,10 @@ class SearchResponse(BaseModel):
 class IngestRequest(BaseModel):
     docs_dir: str | None = Field(
         default=None,
-        description="Optional path to re-index (defaults to DOCS_DIR)",
+        description=(
+            "Directory to index instead of DOCS_DIR. Must be DOCS_DIR itself or a directory "
+            "inside it; relative paths are resolved like DOCS_DIR, from the working directory"
+        ),
     )
 
 
@@ -51,3 +57,4 @@ class HealthResponse(BaseModel):
     status: str
     indexed_chunks: int
     llm_provider: str
+    vector_backend: str
