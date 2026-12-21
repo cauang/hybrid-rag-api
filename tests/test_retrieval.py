@@ -1,40 +1,190 @@
-from pathlib import Path
+import json
 
-from src.ingestion.loader import chunk_text, load_directory
-from src.services.retrieval.hybrid_index import HybridIndex
+import httpx
+import pytest
+
+from src.ingestion.loader import DocumentChunk, load_directory
+from src.services.retrieval.embeddings import OllamaEmbedder, build_embedder
+from src.services.retrieval.hybrid_index import (
+    HybridIndex,
+    RetrievalHit,
+    rank_by_score,
+    reciprocal_rank_fusion,
+)
+from src.services.retrieval.lexical import LexicalIndex
 from src.services.retrieval.relevance import evaluate_relevance
+from tests.conftest import SAMPLE_DOCS
 
 
-def test_chunk_text_preserves_overlap():
-    text = " ".join(f"palavra{i}" for i in range(120))
-    chunks = chunk_text(text, chunk_size=120, chunk_overlap=30)
-    assert len(chunks) > 2
-    assert all(len(c) <= 120 for c in chunks)
+def _chunk(name: str, content: str) -> DocumentChunk:
+    return DocumentChunk(chunk_id=name, source=name, section="", content=content)
 
 
-def test_hybrid_search_returns_relevant_document():
-    docs_dir = Path(__file__).resolve().parent.parent / "sample_docs"
-    chunks = load_directory(docs_dir)
-    assert len(chunks) >= 4
+CHUNKS = [_chunk("cat", "gato dorme"), _chunk("dog", "cachorro late"), _chunk("car", "carro")]
 
+
+class FakeEmbedder:
+    """Maps known words to fixed vectors, so 'felino' is close to 'gato' without sharing terms."""
+
+    name = "fake"
+    vectors = {"gato": [1.0, 0.0], "felino": [0.96, 0.28], "cachorro": [0.6, 0.8]}
+
+    def __init__(self) -> None:
+        self.fail = False
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        if self.fail:
+            raise httpx.ConnectError("down")
+        return [
+            next((v for word, v in self.vectors.items() if word in text), [-1.0, 0.0])
+            for text in texts
+        ]
+
+
+@pytest.fixture
+def sample_index() -> HybridIndex:
     index = HybridIndex()
-    index.build(chunks)
+    index.build(load_directory(SAMPLE_DOCS))
+    return index
 
-    hits = index.search("Quanto tempo dura o token JWT e como renovar?")
-    assert hits
+
+def test_rrf_matches_the_published_formula():
+    fused = reciprocal_rank_fusion([{0: 1, 1: 2}, {1: 1, 2: 2}], k=60)
+    assert fused == pytest.approx({0: 1 / 61, 1: 1 / 62 + 1 / 61, 2: 1 / 62})
+
+
+def test_documents_without_signal_are_not_ranked():
+    assert rank_by_score([0.0, 0.2, 0.9, -0.3]) == {2: 1, 1: 2}
+
+
+def test_bm25_matches_a_hand_computed_value():
+    index = LexicalIndex([["a", "b"], ["b", "c"]], k1=1.5, b=0.75)
+    # df=1, N=2: idf = ln(1 + 1.5/1.5) = ln 2; tf=1 at average length: weight = 2.5/2.5 = 1
+    assert index.bm25_scores(["a"]) == pytest.approx([0.693147, 0.0], abs=1e-6)
+
+
+def test_unknown_query_terms_lower_the_cosine_but_not_the_ranking():
+    index = LexicalIndex([["plano", "pro"], ["plano", "starter", "gratis"]])
+    known = index.tfidf_scores(["plano", "pro"])
+    diluted = index.tfidf_scores(["plano", "pro", "saude", "familiar"])
+    assert known[0] == pytest.approx(1.0)
+    assert 0 < diluted[0] < known[0]
+    assert diluted[0] > diluted[1]
+
+
+def test_search_scores_hits_with_rrf_and_finds_the_right_document(sample_index):
+    hits = sample_index.search("Quanto tempo dura o token JWT e como renovar?")
     assert hits[0].chunk.source == "authentication.md"
-    assert hits[0].bm25_score > 0
-    assert hits[0].vector_score > 0
+    assert hits[0].hybrid_score == pytest.approx(2 / 61)
+    assert hits[0].vector_backend == "tfidf"
+    scores = [hit.hybrid_score for hit in hits]
+    assert scores == sorted(scores, reverse=True)
 
-    assessment = evaluate_relevance(hits)
-    assert assessment.is_relevant is True
+
+def test_search_respects_top_k_and_handles_no_match(sample_index):
+    assert len(sample_index.search("plano Pro", top_k=1)) == 1
+    assert sample_index.search("xyzzy") == []
+    assert sample_index.search("???") == []
+    assert HybridIndex().search("plano") == []
 
 
-def test_relevance_gate_rejects_unrelated_query():
-    docs_dir = Path(__file__).resolve().parent.parent / "sample_docs"
-    index = HybridIndex()
-    index.build(load_directory(docs_dir))
+def test_gate_accepts_in_scope_and_rejects_unrelated(sample_index):
+    in_scope = sample_index.search("Quanto custa o plano Pro e quantos projetos ele permite?")
+    assert evaluate_relevance(in_scope).is_relevant is True
+    unrelated = sample_index.search("Qual a previsão do tempo para amanhã em Curitiba?")
+    assert unrelated, "shares the word 'tempo', so retrieval alone does return hits"
+    assert evaluate_relevance(unrelated).is_relevant is False
+    assert evaluate_relevance([]).is_relevant is False
 
-    hits = index.search("receita de bolo de cenoura com cobertura de chocolate")
-    assessment = evaluate_relevance(hits, min_score=0.2)
-    assert assessment.is_relevant is False
+
+def test_gate_uses_the_threshold_of_each_backend_and_ignores_rrf():
+    def hit(backend: str) -> RetrievalHit:
+        return RetrievalHit(CHUNKS[0], 9.0, 0.3, hybrid_score=1.0, vector_backend=backend)
+
+    def accepts(backend: str) -> bool:
+        return evaluate_relevance([hit(backend)], 0.1, min_dense_score=0.5).is_relevant
+
+    assert accepts("tfidf") is True
+    assert accepts("ollama:bge-m3") is False
+
+
+def test_dense_backend_finds_a_paraphrase_that_shares_no_term():
+    lexical, dense = HybridIndex(), HybridIndex(embedder=FakeEmbedder())
+    lexical.build(CHUNKS)
+    dense.build(CHUNKS)
+
+    assert lexical.search("felino") == []
+    hits = dense.search("felino")
+    assert [hit.chunk.source for hit in hits] == ["cat", "dog"]
+    assert hits[0].vector_backend == dense.vector_backend == "fake"
+    assert hits[0].bm25_score == 0.0
+    assert hits[0].hybrid_score == pytest.approx(1 / 61), "only one ranking contributes"
+
+
+def test_embedder_failure_while_indexing_falls_back_to_tfidf():
+    embedder = FakeEmbedder()
+    embedder.fail = True
+    index = HybridIndex(embedder=embedder)
+    index.build(CHUNKS)
+    assert index.vector_backend == "tfidf"
+    assert index.search("gato")[0].vector_backend == "tfidf"
+
+
+def test_embedder_failure_while_searching_falls_back_to_tfidf():
+    embedder = FakeEmbedder()
+    index = HybridIndex(embedder=embedder)
+    index.build(CHUNKS)
+    embedder.fail = True
+    hit = index.search("gato")[0]
+    assert (hit.chunk.source, hit.vector_backend) == ("cat", "tfidf")
+
+
+def test_embedding_size_change_falls_back_to_tfidf():
+    embedder = FakeEmbedder()
+    index = HybridIndex(embedder=embedder)
+    index.build(CHUNKS)
+    embedder.vectors = {"gato": [1.0, 0.0, 0.0]}
+    assert index.search("gato")[0].vector_backend == "tfidf"
+
+
+def test_ollama_embedder_batches_requests_and_normalizes_vectors():
+    batches = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url == "http://ollama:11434/api/embed"
+        body = json.loads(request.content)
+        assert body["model"] == "bge-m3"
+        batches.append(body["input"])
+        return httpx.Response(200, json={"embeddings": [[3.0, 4.0] for _ in body["input"]]})
+
+    embedder = OllamaEmbedder(
+        "http://ollama:11434/", "bge-m3", batch_size=2, transport=httpx.MockTransport(handler)
+    )
+    vectors = embedder.embed(["a", "b", "c"])
+
+    assert batches == [["a", "b"], ["c"]]
+    assert vectors == [pytest.approx([0.6, 0.8])] * 3
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(500),
+        httpx.Response(200, text="not json"),
+        httpx.Response(200, json={"error": "model not found"}),
+        httpx.Response(200, json={"embeddings": []}),
+        httpx.Response(200, json={"embeddings": [[0.0, 0.0], [1.0, 0.0], [1.0, 0.0]]}),
+    ],
+)
+def test_bad_ollama_responses_fall_back_to_tfidf(response):
+    transport = httpx.MockTransport(lambda _: response)
+    index = HybridIndex(embedder=OllamaEmbedder("http://ollama", "bge-m3", transport=transport))
+    index.build(CHUNKS)
+    assert index.vector_backend == "tfidf"
+    assert index.search("gato")[0].chunk.source == "cat"
+
+
+def test_build_embedder_is_offline_by_default(make_settings):
+    assert build_embedder(make_settings()) is None
+    embedder = build_embedder(make_settings(embedding_provider="ollama"))
+    assert embedder is not None and embedder.name == "ollama:bge-m3"
