@@ -4,18 +4,12 @@ import unicodedata
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 _STOPWORDS = frozenset(
-    {
-        # Portuguese
-        "a", "ao", "aos", "as", "com", "como", "da", "das", "de", "do", "dos",
-        "e", "em", "essa", "esse", "esta", "este", "eu", "foi", "ha", "isso",
-        "mais", "mas", "me", "na", "nas", "no", "nos", "o", "os", "ou", "para",
-        "pela", "pelo", "por", "qual", "quais", "que", "se", "sem", "ser", "seu",
-        "sua", "um", "uma", "voce",
-        # English
-        "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "how",
-        "in", "is", "it", "of", "on", "or", "that", "the", "this", "to", "what",
-        "when", "where", "which", "with", "you",
-    }
+    # Portuguese
+    "a ao aos as com como da das de do dos e em essa esse esta este eu foi ha isso mais mas me "
+    "na nas no nos o os ou para pela pelo por qual quais que se sem ser seu sua um uma voce "
+    # English
+    "an and are at be by for from how in is it of on or that the this to what when where which "
+    "with you".split()
 )
 
 
