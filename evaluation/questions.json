@@ -1,0 +1,32 @@
+[
+  {"id": "direct-01", "kind": "direct", "question": "Em quanto tempo o token JWT expira?", "relevant": ["authentication.md#Tokens Bearer e JWT", "troubleshooting.md#Erro 401 Unauthorized"]},
+  {"id": "direct-02", "kind": "direct", "question": "Quais escopos uma chave de API aceita?", "relevant": ["authentication.md#Chaves de API para Integrações"]},
+  {"id": "direct-03", "kind": "direct", "question": "O 2FA é obrigatório para administrador?", "relevant": ["authentication.md#Autenticação em Dois Fatores (2FA)"]},
+  {"id": "direct-04", "kind": "direct", "question": "Quantos projetos o plano Pro permite?", "relevant": ["billing-and-plans.md#Planos Disponíveis"]},
+  {"id": "direct-05", "kind": "direct", "question": "Onde ficam disponíveis as notas fiscais?", "relevant": ["billing-and-plans.md#Regras de Cobrança e Cancelamento"]},
+  {"id": "direct-06", "kind": "direct", "question": "Qual é o tempo médio de build?", "relevant": ["deployments.md#Deploy Contínuo via Git"]},
+  {"id": "direct-07", "kind": "direct", "question": "Como configurar variáveis de ambiente de staging?", "relevant": ["deployments.md#Variáveis de Ambiente"]},
+  {"id": "direct-08", "kind": "direct", "question": "Quanto tempo leva um rollback?", "relevant": ["deployments.md#Rollback Rápido"]},
+  {"id": "direct-09", "kind": "direct", "question": "Qual o limite de requisições por minuto no plano Starter?", "relevant": ["troubleshooting.md#Erro 429 Too Many Requests"]},
+  {"id": "direct-10", "kind": "direct", "question": "Por quantos segundos a plataforma aguarda resposta do health check?", "relevant": ["troubleshooting.md#Container falhando no Health Check"]},
+
+  {"id": "para-01", "kind": "paraphrase", "question": "Minha sessão caiu depois de uma hora, dá para continuar logado sem digitar a senha de novo?", "relevant": ["authentication.md#Tokens Bearer e JWT"]},
+  {"id": "para-02", "kind": "paraphrase", "question": "De quanto em quanto tempo devo trocar minhas credenciais de integração?", "relevant": ["authentication.md#Chaves de API para Integrações"]},
+  {"id": "para-03", "kind": "paraphrase", "question": "Posso usar o Authy para proteger meu login com um segundo passo de verificação?", "relevant": ["authentication.md#Autenticação em Dois Fatores (2FA)"]},
+  {"id": "para-04", "kind": "paraphrase", "question": "Existe alguma opção de graça para começar?", "relevant": ["billing-and-plans.md#Planos Disponíveis"]},
+  {"id": "para-05", "kind": "paraphrase", "question": "Se eu desistir do serviço no meio do mês, perco o que já paguei?", "relevant": ["billing-and-plans.md#Regras de Cobrança e Cancelamento"]},
+  {"id": "para-06", "kind": "paraphrase", "question": "O site sai do ar enquanto uma nova versão é publicada?", "relevant": ["deployments.md#Deploy Contínuo via Git"]},
+  {"id": "para-07", "kind": "paraphrase", "question": "Mudei uma configuração do projeto e o app continua com o valor antigo, por quê?", "relevant": ["deployments.md#Variáveis de Ambiente"]},
+  {"id": "para-08", "kind": "paraphrase", "question": "Subi um bug, como volto para a release que funcionava?", "relevant": ["deployments.md#Rollback Rápido"]},
+  {"id": "para-09", "kind": "paraphrase", "question": "Estou sendo bloqueado por fazer chamadas demais, o que fazer?", "relevant": ["troubleshooting.md#Erro 429 Too Many Requests"]},
+  {"id": "para-10", "kind": "paraphrase", "question": "Minha aplicação só responde em localhost e a implantação não fica saudável", "relevant": ["troubleshooting.md#Container falhando no Health Check"]},
+
+  {"id": "oos-01", "kind": "out_of_scope", "question": "Qual a receita de bolo de cenoura com cobertura de chocolate?", "relevant": []},
+  {"id": "oos-02", "kind": "out_of_scope", "question": "Quem ganhou a Copa do Mundo de 2002?", "relevant": []},
+  {"id": "oos-03", "kind": "out_of_scope", "question": "Qual a previsão do tempo para amanhã em Curitiba?", "relevant": []},
+  {"id": "oos-04", "kind": "out_of_scope", "question": "Quanto custa um plano de saúde familiar por mês?", "relevant": []},
+  {"id": "oos-05", "kind": "out_of_scope", "question": "Como cancelar minha assinatura de streaming de filmes?", "relevant": []},
+  {"id": "oos-06", "kind": "out_of_scope", "question": "Qual o limite de velocidade em rodovias federais?", "relevant": []},
+  {"id": "oos-07", "kind": "out_of_scope", "question": "A plataforma oferece banco de dados PostgreSQL gerenciado?", "relevant": []},
+  {"id": "oos-08", "kind": "out_of_scope", "question": "Como faço uma chave de fenda magnética em casa?", "relevant": []}
+]
