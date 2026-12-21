@@ -1,4 +1,8 @@
-from fastapi import APIRouter, Query, Request
+import secrets
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.security import APIKeyHeader
 
 from src.api.schemas import (
     ChatRequest,
@@ -9,14 +13,32 @@ from src.api.schemas import (
     SearchResponse,
     SourceItem,
 )
+from src.ingestion.loader import DocsDirNotAllowedError, DocsDirNotFoundError
 from src.services.rag_pipeline import RAGPipeline
 from src.services.retrieval.hybrid_index import RetrievalHit
 
 router = APIRouter()
 
+_api_key_header = APIKeyHeader(
+    name="X-API-Key",
+    auto_error=False,
+    description="Only required when INGEST_API_KEY is set",
+)
+
 
 def _get_pipeline(request: Request) -> RAGPipeline:
-    return request.app.state.pipeline
+    pipeline: RAGPipeline = request.app.state.pipeline
+    return pipeline
+
+
+def require_ingest_key(
+    request: Request, provided: Annotated[str | None, Depends(_api_key_header)]
+) -> None:
+    expected = _get_pipeline(request).settings.ingest_api_key
+    # Header values arrive decoded as latin-1, so this recovers the bytes the client sent.
+    received = (provided or "").encode("latin-1")
+    if expected and not secrets.compare_digest(received, expected.encode()):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid or missing X-API-Key")
 
 
 def _serialize_hit(hit: RetrievalHit) -> SourceItem:
@@ -28,9 +50,10 @@ def _serialize_hit(hit: RetrievalHit) -> SourceItem:
         source=hit.chunk.source,
         section=hit.chunk.section,
         excerpt=excerpt,
-        bm25_score=hit.bm25_score,
-        vector_score=hit.vector_score,
-        hybrid_score=hit.hybrid_score,
+        bm25_score=round(hit.bm25_score, 4),
+        vector_score=round(hit.vector_score, 4),
+        hybrid_score=round(hit.hybrid_score, 6),
+        vector_backend=hit.vector_backend,
     )
 
 
@@ -41,6 +64,7 @@ def health(request: Request) -> HealthResponse:
         status="ok",
         indexed_chunks=pipeline.index.size,
         llm_provider=pipeline.llm_client.provider_name,
+        vector_backend=pipeline.index.vector_backend,
     )
 
 
@@ -48,7 +72,9 @@ def health(request: Request) -> HealthResponse:
 def search_documents(
     request: Request,
     q: str = Query(..., min_length=1, max_length=500, description="Search query"),
-    top_k: int = Query(default=4, ge=1, le=10),
+    top_k: int | None = Query(
+        default=None, ge=1, le=10, description="Number of results (defaults to TOP_K)"
+    ),
 ) -> SearchResponse:
     pipeline = _get_pipeline(request)
     hits = pipeline.search(query=q, top_k=top_k)
@@ -73,9 +99,24 @@ def chat(payload: ChatRequest, request: Request) -> ChatResponse:
     )
 
 
-@router.post("/api/v1/ingest", response_model=IngestResponse, tags=["Ingestion"])
+@router.post(
+    "/api/v1/ingest",
+    response_model=IngestResponse,
+    tags=["Ingestion"],
+    dependencies=[Depends(require_ingest_key)],
+    responses={
+        400: {"description": "docs_dir is outside DOCS_DIR or is not a valid path"},
+        401: {"description": "Invalid or missing X-API-Key (only when INGEST_API_KEY is set)"},
+        404: {"description": "docs_dir does not exist"},
+    },
+)
 def reindex(request: Request, payload: IngestRequest | None = None) -> IngestResponse:
     pipeline = _get_pipeline(request)
-    target = payload.docs_dir if payload and payload.docs_dir else pipeline.settings.docs_dir
-    count = pipeline.ingest_directory(docs_dir=target)
-    return IngestResponse(indexed_chunks=count, docs_dir=target)
+    requested = payload.docs_dir if payload else None
+    try:
+        count = pipeline.ingest_directory(docs_dir=requested)
+    except DocsDirNotAllowedError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except DocsDirNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return IngestResponse(indexed_chunks=count, docs_dir=requested or pipeline.settings.docs_dir)
