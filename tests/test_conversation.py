@@ -1,3 +1,5 @@
+import threading
+
 from src.services.conversation import cache as cache_module
 from src.services.conversation.cache import TTLCache
 from src.services.conversation.memory import ConversationMemory
@@ -11,6 +13,22 @@ def test_cache_expires_entries_after_the_ttl(monkeypatch):
     now = 109.9
     assert cache.get("k") == "v"
     now = 110.0
+    assert cache.get("k") is None
+
+
+def test_cache_read_is_not_interleaved_with_a_clear(monkeypatch):
+    cache: TTLCache[str] = TTLCache()
+    cache.set("k", "v")
+    clear = threading.Thread(target=cache.clear)
+
+    def clear_while_the_entry_is_checked() -> float:
+        clear.start()
+        clear.join(timeout=0.1)
+        return 0.0
+
+    monkeypatch.setattr(cache_module.time, "monotonic", clear_while_the_entry_is_checked)
+    assert cache.get("k") == "v"
+    clear.join(timeout=5)
     assert cache.get("k") is None
 
 

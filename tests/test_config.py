@@ -44,9 +44,9 @@ def test_the_key_is_optional_for_other_servers_and_providers(make_settings, over
     assert make_settings(**overrides).llm_provider == overrides["llm_provider"]
 
 
-def test_startup_errors_do_not_print_secrets(make_settings):
+def test_startup_errors_do_not_print_secrets():
     with pytest.raises(ValidationError) as error:
-        make_settings(ingest_api_key="s3cret", chunk_size=1, chunk_overlap=2)
+        Settings(_env_file=None, ingest_api_key="s3cret", chunk_size=1, chunk_overlap=2)
     assert "s3cret" not in str(error.value)
 
 

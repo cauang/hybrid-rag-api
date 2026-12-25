@@ -1,4 +1,5 @@
 import json
+import threading
 from collections import Counter
 
 import httpx
@@ -65,7 +66,7 @@ def test_bm25_matches_a_hand_computed_value():
 
 
 def test_bm25_prefers_the_shorter_of_two_documents_with_the_same_match():
-    index = LexicalIndex([Counter("a"), Counter("abc")], k1=1.5, b=0.75)
+    index = LexicalIndex([Counter("a"), Counter("abc")])
     # df=2, N=2: idf = ln 1.2; average length 2, so K = 1.5 * (0.25 + 0.75 * length / 2)
     expected = [0.182322 * 2.5 / (1 + 0.9375), 0.182322 * 2.5 / (1 + 2.0625)]
     assert index.bm25_scores(["a"]) == pytest.approx(expected, abs=1e-6)
@@ -114,6 +115,7 @@ def test_own_title_and_text_outrank_a_heading_shared_with_siblings(tmp_path):
         first, second = index.search(query)
         assert first.chunk.section.lower() == query
         assert first.bm25_score > second.bm25_score > 0
+        assert (first.term_coverage, second.term_coverage) == (1.0, 0.5)
 
 
 def test_gate_accepts_in_scope_and_rejects_unrelated(sample_index):
@@ -156,6 +158,7 @@ def test_coverage_is_the_idf_share_of_the_question_found_in_the_document():
     "question, section",
     [
         ("Quanto custa o plano Pro?", "Planos Disponíveis"),
+        ("Quais planos existem?", "Planos Disponíveis"),
         ("Olá, bom dia! Você poderia me explicar como faço rollback?", "Rollback Rápido"),
     ],
 )
@@ -203,6 +206,45 @@ def test_embedder_failure_while_indexing_falls_back_to_tfidf():
     index.build(CHUNKS)
     assert index.vector_backend == "tfidf"
     assert index.search("gato")[0].vector_backend == "tfidf"
+
+
+def test_embedder_sees_the_headings_of_each_chunk(tmp_path):
+    seen: list[str] = []
+
+    class RecordingEmbedder:
+        name = "recording"
+
+        def embed(self, texts: list[str]) -> list[list[float]]:
+            seen.extend(texts)
+            return [[1.0] for _ in texts]
+
+    (tmp_path / "p.md").write_text("# Produto X\n## Preço\nR$ 10")
+    HybridIndex(embedder=RecordingEmbedder()).build(load_directory(tmp_path))
+    assert seen == ["Produto X > Preço R$ 10"]
+
+
+def test_concurrent_builds_run_one_at_a_time():
+    entered, overlapped = threading.Event(), threading.Event()
+
+    class SlowEmbedder:
+        name = "slow"
+
+        def embed(self, texts: list[str]) -> list[list[float]]:
+            if entered.is_set():
+                overlapped.set()
+            entered.set()
+            overlapped.wait(0.1)
+            entered.clear()
+            return [[1.0] for _ in texts]
+
+    index = HybridIndex(embedder=SlowEmbedder())
+    builds = [threading.Thread(target=index.build, args=(CHUNKS,)) for _ in range(2)]
+    for build in builds:
+        build.start()
+    for build in builds:
+        build.join(timeout=5)
+    assert not overlapped.is_set()
+    assert index.generation == 2
 
 
 def test_embedder_failure_while_searching_falls_back_to_tfidf():
