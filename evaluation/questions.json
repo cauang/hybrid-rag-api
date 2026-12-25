@@ -119,6 +119,9 @@
   {"id": "day-53", "kind": "everyday", "question": "Quanto tempo leva um deploy?", "relevant": ["deployments.md#Deploy Contínuo via Git"]},
   {"id": "day-54", "kind": "everyday", "question": "Quanto tempo demora o build?", "relevant": ["deployments.md#Deploy Contínuo via Git"]},
   {"id": "day-55", "kind": "everyday", "question": "Quanto tempo dura o token?", "relevant": ["authentication.md#Tokens Bearer e JWT", "troubleshooting.md#Erro 401 Unauthorized"]},
+  {"id": "day-56", "kind": "everyday", "question": "Como funciona o rollback?", "relevant": ["deployments.md#Rollback Rápido"]},
+  {"id": "day-57", "kind": "everyday", "question": "Como funciona o 2FA?", "relevant": ["authentication.md#Autenticação em Dois Fatores (2FA)"]},
+  {"id": "day-58", "kind": "everyday", "question": "Como evitar 429?", "relevant": ["troubleshooting.md#Erro 429 Too Many Requests"]},
 
   {"id": "held-day-01", "kind": "everyday", "split": "held_out", "question": "Quanto pago por mês no Pro?", "relevant": ["billing-and-plans.md#Planos Disponíveis"]},
   {"id": "held-day-02", "kind": "everyday", "split": "held_out", "question": "O plano gratuito tem limite de projetos?", "relevant": ["billing-and-plans.md#Planos Disponíveis"]},

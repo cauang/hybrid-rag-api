@@ -160,6 +160,15 @@ def test_coverage_is_the_idf_share_of_the_question_found_in_the_document():
         ("Quanto custa o plano Pro?", "Planos Disponíveis"),
         ("Quais planos existem?", "Planos Disponíveis"),
         ("Olá, bom dia! Você poderia me explicar como faço rollback?", "Rollback Rápido"),
+        ("Como funciona o rollback?", "Rollback Rápido"),
+        ("How does rollback work?", "Rollback Rápido"),
+        ("Como executo um rollback?", "Rollback Rápido"),
+        ("Como realizar um rollback?", "Rollback Rápido"),
+        ("Me fala sobre rollback", "Rollback Rápido"),
+        ("Quero entender o blue-green", "Deploy Contínuo via Git"),
+        ("Como evitar 429?", "Erro 429 Too Many Requests"),
+        ("Como tratar 429?", "Erro 429 Too Many Requests"),
+        ("O que causa o 401?", "Erro 401 Unauthorized"),
     ],
 )
 def test_gate_answers_everyday_wording_from_the_right_section(sample_index, question, section):

@@ -23,10 +23,14 @@ _STOPWORDS = frozenset(
     # Portuguese: polite wording around a question
     "oi ola obrigado obrigada valeu favor gentileza explicar explica explique dizer diz diga "
     "ajudar ajuda ajude "
+    # Portuguese: verbs that ask about any subject. One the documents never use would outweigh
+    # the subject itself in a short question, such as "como funciona o rollback?"
+    "funciona funcionam funcionar causa causam evitar evito tratar trato executar executo "
+    "realizar realizo entender entendo fala fale falar "
     # English
     "a an and are at be by can could do does for from has have hello hi how i in is it me my of on "
-    "or please should that the this to was we what when where which who why will with would you "
-    "your help".split()
+    "or please should that the this to was we what when where which who why will with work works "
+    "would you your help".split()
 )
 # Greetings made of words that mean something elsewhere, such as "dia" in "primeiro dia útil".
 _PHRASES_RE = re.compile(r"\b(?:bom dia|boa (?:tarde|noite)|tudo (?:bem|bom))\b")
