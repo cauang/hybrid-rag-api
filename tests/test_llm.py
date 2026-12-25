@@ -69,9 +69,12 @@ def test_openai_client_request_and_response():
     assert _openai(handler).generate("q", [HIT]) == "15 segundos"
 
 
-def test_openai_client_requires_a_key():
-    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
-        _openai(lambda _: httpx.Response(200), api_key="").generate("q", [HIT])
+def test_openai_client_sends_no_authorization_header_without_a_key():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "Authorization" not in request.headers
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    assert _openai(handler, api_key="").generate("q", [HIT]) == "ok"
 
 
 @pytest.mark.parametrize(
@@ -163,4 +166,5 @@ def test_memory_max_turns_decides_how_much_history_reaches_the_model(
 
 def test_build_llm_client_selects_the_provider(make_settings):
     for provider in ("extractive", "ollama", "openai"):
-        assert build_llm_client(make_settings(llm_provider=provider)).provider_name == provider
+        settings = make_settings(llm_provider=provider, openai_api_key="test-key")
+        assert build_llm_client(settings).provider_name == provider

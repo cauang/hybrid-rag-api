@@ -1,5 +1,6 @@
 from functools import lru_cache
 from typing import Annotated, Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import BeforeValidator, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,7 +20,12 @@ LogLevel = Annotated[
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        hide_input_in_errors=True,  # startup errors go to the logs and the input has the API keys
+    )
 
     app_name: str = "Hybrid RAG API"
     app_version: str = "1.1.0"
@@ -53,6 +59,15 @@ class Settings(BaseSettings):
     def _check_chunking(self) -> Self:
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_SIZE")
+        return self
+
+    @model_validator(mode="after")
+    def _check_openai_key(self) -> Self:
+        """Compatible servers may run without a key, OpenAI's own API never does."""
+        host = urlsplit(self.openai_base_url).hostname or ""
+        is_openai = host == "openai.com" or host.endswith(".openai.com")
+        if self.llm_provider == "openai" and is_openai and not self.openai_api_key.strip():
+            raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
         return self
 
     @property
