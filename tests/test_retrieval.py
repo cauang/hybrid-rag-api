@@ -167,6 +167,19 @@ def test_gate_answers_everyday_wording_from_the_right_section(sample_index, ques
     assert sources[0].chunk.section == section
 
 
+@pytest.mark.parametrize(
+    "question, sections",
+    [
+        ("Quanto tempo leva um deploy?", ["Deploy Contínuo via Git"]),
+        ("Em quanto tempo o build termina?", ["Deploy Contínuo via Git"]),
+        ("Quanto tempo dura o token?", []),  # the docs say "expiram" and "validade"
+    ],
+)
+def test_gate_does_not_answer_a_duration_from_the_wrong_section(sample_index, question, sections):
+    sources = evaluate_relevance(sample_index.search(question)).filtered_hits
+    assert [hit.chunk.section for hit in sources] == sections
+
+
 def test_repeating_a_word_does_not_buy_relevance(sample_index):
     hits = sample_index.search("plano plano plano plano receita de bolo")
     assert hits and evaluate_relevance(hits).is_relevant is False

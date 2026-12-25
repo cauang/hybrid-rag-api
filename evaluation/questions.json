@@ -116,6 +116,10 @@
   {"id": "oos-12", "kind": "out_of_scope", "question": "Como tirar mancha de vinho da roupa?", "relevant": []},
   {"id": "oos-13", "kind": "out_of_scope", "question": "Qual o prazo para pagar o IPVA?", "relevant": []},
 
+  {"id": "day-53", "kind": "everyday", "question": "Quanto tempo leva um deploy?", "relevant": ["deployments.md#Deploy Contínuo via Git"]},
+  {"id": "day-54", "kind": "everyday", "question": "Quanto tempo demora o build?", "relevant": ["deployments.md#Deploy Contínuo via Git"]},
+  {"id": "day-55", "kind": "everyday", "question": "Quanto tempo dura o token?", "relevant": ["authentication.md#Tokens Bearer e JWT", "troubleshooting.md#Erro 401 Unauthorized"]},
+
   {"id": "held-day-01", "kind": "everyday", "split": "held_out", "question": "Quanto pago por mês no Pro?", "relevant": ["billing-and-plans.md#Planos Disponíveis"]},
   {"id": "held-day-02", "kind": "everyday", "split": "held_out", "question": "O plano gratuito tem limite de projetos?", "relevant": ["billing-and-plans.md#Planos Disponíveis"]},
   {"id": "held-day-03", "kind": "everyday", "split": "held_out", "question": "Vocês oferecem auditoria?", "relevant": ["billing-and-plans.md#Planos Disponíveis"]},

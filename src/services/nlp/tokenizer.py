@@ -28,9 +28,8 @@ _STOPWORDS = frozenset(
     "or please should that the this to was we what when where which who why will with would you "
     "your help".split()
 )
-# Greetings and question openers made of words that mean something elsewhere, such as "dia" in
-# "primeiro dia útil" or "tempo" in "tempo médio".
-_PHRASES_RE = re.compile(r"\b(?:bom dia|boa (?:tarde|noite)|tudo (?:bem|bom)|quanto tempo)\b")
+# Greetings made of words that mean something elsewhere, such as "dia" in "primeiro dia útil".
+_PHRASES_RE = re.compile(r"\b(?:bom dia|boa (?:tarde|noite)|tudo (?:bem|bom))\b")
 
 # Documents usually state a price as an amount, "R$ 10", without the word "preço". A bare "$" is
 # left out because "$1" is common in shell examples.

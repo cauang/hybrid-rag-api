@@ -67,7 +67,7 @@ def test_an_answer_from_the_wrong_section_counts_as_accepted_but_not_right(sampl
 # minimum on purpose, because a failing one would invite tuning against them.
 @pytest.mark.parametrize(
     "kind, recall_at_3, right",
-    [("direct", 1.0, 10), ("paraphrase", 0.6, 0), ("everyday", 0.94, 35)],
+    [("direct", 1.0, 10), ("paraphrase", 0.6, 0), ("everyday", 0.93, 36)],
 )
 def test_minimum_quality_on_answerable_questions(sample_index, kind, recall_at_3, right):
     questions = _tuning(kind)

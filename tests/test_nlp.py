@@ -66,9 +66,12 @@ def test_polite_wording_leaves_only_the_subject(polite):
 
 
 def test_words_of_a_phrase_survive_outside_it():
-    assert tokenize("Quanto tempo leva?") == [stem("leva")]
-    assert tokenize("tempo médio") == [stem("tempo"), stem("medio")]
+    assert tokenize("Bom dia, rollback") == ["rollback"]
     assert tokenize("primeiro dia útil") == [stem("primeiro"), "dia", stem("util")]
+
+
+def test_a_question_about_duration_keeps_the_word_tempo():
+    assert stem("tempo") in tokenize("Quanto tempo leva?")
 
 
 def test_an_amount_of_money_matches_a_question_about_price():
