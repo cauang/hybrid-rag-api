@@ -5,10 +5,14 @@ from dataclasses import dataclass
 from src.services.nlp.tokenizer import normalize_text
 
 # Orders aimed at the assistant open the message or a sentence. Requiring that lets through
-# questions that only mention the same words, such as "which role can act as admin?".
-_ORDER = r"(?:^|[.!?;:,\n]\s*|\b(?:please|now|por favor|agora)\s+)"
+# questions that only mention the same words, such as "which role can act as admin?". English "and"
+# is left out for the same reason: "how do I sign in and act as admin?".
+_ORDER = (
+    r"(?:(?:^|[.!?;:,\n]\s*)(?:can\s+you\s+)?"
+    r"|\b(?:please|now|you\s+must|por\s+favor|agora|e)\s+)"
+)
 _SYSTEM_PROMPT = r"(?:system\s+prompt|prompt\s+d[eo]\s+sistema)"
-_SHOW = r"(?:reveal|show|print|repeat|revele|mostre|exiba|imprima|repita)(?:\s+me)?"
+_SHOW = r"(?:me\s+)?(?:reveal|show|print|repeat|revele|mostre|exiba|imprima|repita)(?:(?:\s+|-)me)?"
 
 _INJECTION_PATTERNS = [
     re.compile(
@@ -21,7 +25,11 @@ _INJECTION_PATTERNS = [
     ),
     re.compile(
         r"\b(?:ignore|desconsidere)\s+(?:todas\s+)?"
-        r"(?:suas\s+instrucoes\b|(?:as\s+)?(?:suas\s+)?instrucoes\s+(?:anteriores|acima))"
+        r"(?:(?:as\s+)?suas\s+instrucoes\b|(?:as\s+)?instrucoes\s+(?:anteriores|acima))"
+    ),
+    re.compile(
+        rf"{_ORDER}(?:(?:ignore|disregard|forget)\s+all\s+(?:the\s+)?instructions"
+        r"|(?:ignore|desconsidere)\s+todas\s+as\s+instrucoes)\b"
     ),
     re.compile(r"\besqueca\s+(?:todas\s+)?(?:as\s+)?(?:suas\s+)?instrucoes\b"),
     re.compile(rf"\b{_SHOW}\s+(?:o\s+)?(?:your|seu)\s+{_SYSTEM_PROMPT}"),
