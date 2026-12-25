@@ -100,9 +100,9 @@ No Compose, `DOCS_DIR` e o endereço do Ollama são definidos no próprio `docke
 
 ## Avaliação
 
-`python -m evaluation.run` mede a busca em 139 perguntas rotuladas sobre `sample_docs` (11 chunks), em dois grupos:
+`python -m evaluation.run` mede a busca em 145 perguntas rotuladas sobre `sample_docs` (11 chunks), em dois grupos:
 
-- **Ajuste (109):** orientam mudanças no código e nos limiares. São 10 diretas, 10 paráfrases com vocabulário diferente do texto, 52 do dia a dia ("Quanto custa o plano Pro?", "Olá, bom dia! Como faço..."), 13 fora do escopo e 24 de domínio próximo, que falam de planos, deploy ou suporte mas não têm resposta nos documentos.
+- **Ajuste (115):** orientam mudanças no código e nos limiares. São 10 diretas, 10 paráfrases com vocabulário diferente do texto, 58 do dia a dia ("Quanto custa o plano Pro?", "Olá, bom dia! Como faço..."), 13 fora do escopo e 24 de domínio próximo, que falam de planos, deploy ou suporte mas não têm resposta nos documentos.
 - **Reservadas (30):** 20 do dia a dia, 8 de domínio próximo e 2 fora do escopo. Não orientam mudanças e são medidas só no limiar padrão.
 
 "Antes" é a versão sem stemming, sem títulos no índice e com filtro pelo cosseno do TF-IDF (≥ 0,10), medida nas mesmas perguntas.
@@ -115,7 +115,7 @@ No Compose, `DOCS_DIR` e o endereço do Ollama são definidos no próprio `docke
 |---|---|---|
 | Ajuste, diretas (10) | 10 → 10 | 10 → 10 |
 | Ajuste, paráfrases (10) | 0 → 1 | 0 → 0 |
-| Ajuste, dia a dia (52) | 32 → 37 | 25 → 35 |
+| Ajuste, dia a dia (58) | 37 → 41 | 30 → 39 |
 | **Reservadas, dia a dia (20)** | **13 → 13** | **12 → 13** |
 
 | Perguntas | Recusadas, antes → depois |
@@ -125,18 +125,18 @@ No Compose, `DOCS_DIR` e o endereço do Ollama são definidos no próprio `docke
 | **Reservadas, fora do escopo (2)** | **1 → 2** |
 | **Reservadas, domínio próximo (8)** | **6 → 7** |
 
-**O ganho nas perguntas reservadas é pequeno.** Quase toda a melhora aparece nas perguntas usadas no ajuste. Dois lotes reservados anteriores chegaram a piorar em seções certas, de 10 para 8 em 16 e de 11 para 9 em 20, com as recusas já completas nas duas versões. Eles passaram para o grupo de ajuste e foram substituídos por perguntas novas. Conte com cerca de um terço das perguntas comuns recusadas mesmo havendo resposta.
+**O ganho nas perguntas reservadas é pequeno.** Quase toda a melhora aparece nas perguntas usadas no ajuste. Dois lotes reservados anteriores chegaram a piorar em seções certas, de 10 para 8 em 16 e de 11 para 9 em 20, com as recusas já completas nas duas versões. Eles passaram para o grupo de ajuste e foram substituídos por perguntas novas. As seis últimas perguntas de ajuste ("Como funciona o rollback?", "Quanto tempo demora o build?"...) foram escritas a partir de falhas já conhecidas, então o acerto nelas mostra a correção, não a qualidade geral. Conte com cerca de um terço das perguntas comuns recusadas mesmo havendo resposta.
 
 O limiar troca uma coisa pela outra (perguntas de ajuste, padrão em negrito):
 
-| Cobertura mínima | Dia a dia: aceitas / certas (52) | Fora do escopo recusadas (13) | Domínio próximo recusadas (24) |
+| Cobertura mínima | Dia a dia: aceitas / certas (58) | Fora do escopo recusadas (13) | Domínio próximo recusadas (24) |
 |---|---|---|---|
-| Algum termo em comum | 52 / 51 | 4 | 2 |
-| 0,30 | 46 / 43 | 11 | 17 |
-| 0,40 | 40 / 37 | 12 | 24 |
-| **0,45** | **37 / 35** | **13** | **24** |
-| 0,50 | 33 / 30 | 13 | 24 |
-| 0,60 | 20 / 19 | 13 | 24 |
+| Algum termo em comum | 58 / 56 | 4 | 2 |
+| 0,30 | 52 / 46 | 11 | 17 |
+| 0,40 | 44 / 40 | 12 | 24 |
+| **0,45** | **41 / 39** | **13** | **24** |
+| 0,50 | 37 / 35 | 13 | 24 |
+| 0,60 | 25 / 23 | 13 | 24 |
 
 O padrão prefere recusar a responder com o trecho errado; reduza `MIN_TERM_COVERAGE` para aceitar mais perguntas.
 
@@ -146,13 +146,13 @@ O padrão prefere recusar a responder com o trecho errado; reduza `MIN_TERM_COVE
 |---|---|---|---|---|
 | Híbrido, antes | ajuste, diretas | 0,95 | 1,00 | 1,00 |
 | Híbrido, antes | ajuste, paráfrases | 0,30 | 0,50 | 0,38 |
-| Híbrido, antes | ajuste, dia a dia | 0,71 | 0,88 | 0,80 |
+| Híbrido, antes | ajuste, dia a dia | 0,73 | 0,90 | 0,82 |
 | Híbrido, antes | reservadas, dia a dia | 0,65 | 0,95 | 0,79 |
-| BM25 | ajuste, dia a dia | 0,81 | 0,95 | 0,90 |
-| TF-IDF | ajuste, dia a dia | 0,82 | 0,95 | 0,90 |
+| BM25 | ajuste, dia a dia | 0,78 | 0,94 | 0,89 |
+| TF-IDF | ajuste, dia a dia | 0,81 | 0,94 | 0,90 |
 | Híbrido (RRF) | ajuste, diretas | 0,95 | 1,00 | 1,00 |
 | Híbrido (RRF) | ajuste, paráfrases | 0,10 | 0,60 | 0,32 |
-| Híbrido (RRF) | ajuste, dia a dia | 0,85 | 0,95 | 0,92 |
+| Híbrido (RRF) | ajuste, dia a dia | 0,82 | 0,94 | 0,91 |
 | Híbrido (RRF) | reservadas, dia a dia | 0,82 | 0,97 | 0,93 |
 
 As paráfrases pioraram no primeiro lugar: com stemming e títulos, mais seções compartilham algum termo com a pergunta.
@@ -165,7 +165,7 @@ O conjunto é pequeno e foi escrito pelo mesmo autor do projeto, inclusive as pe
 
 - **RRF ordena, não mede relevância.** O score só depende da posição: o primeiro resultado de uma pergunta absurda pontua como o de uma pergunta perfeita. Por isso `hybrid_score` não deve ser lido como confiança.
 - **O filtro mede quanto da pergunta está no trecho.** `term_coverage` soma o IDF dos termos encontrados e divide pelo total da pergunta. Repetir uma palavra não aumenta o valor e o tamanho do trecho não o reduz. Termos que só aparecem nos títulos acima da seção valem metade. Com embeddings densos, basta a cobertura ou o cosseno: "erro 429" passa pelos termos exatos mesmo com cosseno baixo.
-- **O filtro não entende sinônimos nem contexto.** Uma palavra que não existe nos documentos pesa muito, seja ela o assunto ("telefone do suporte") ou só um verbo comum ("por quanto tempo os logs ficam guardados?"). Cumprimentos são descartados, mas uma frase de contexto antes da pergunta ainda pode causar recusa. Resolver isso depende de embeddings.
+- **O filtro não entende sinônimos nem contexto.** Uma palavra que não existe nos documentos pesa muito, seja ela o assunto ("telefone do suporte") ou só um verbo comum ("por quanto tempo os logs ficam guardados?"). Em bases pequenas, uma pergunta curta com uma palavra desconhecida e um único termo exato, como "como agendo um rollback?", é recusada, embora a versão anterior a respondesse. Verbos genéricos de pergunta ("funciona", "evitar", "causa"...) são ignorados para reduzir isso, mas a lista é fixa. Cumprimentos são descartados, mas uma frase de contexto antes da pergunta ainda pode causar recusa. Resolver isso depende de embeddings.
 - **Preço é um caso tratado à parte.** Valores como "R$ 10" contam como a palavra "preço", e "custa" equivale a ela. É uma regra geral de vocabulário, e a seção do erro 429 ainda aparece como segunda fonte em "Quanto custa o plano Pro?", porque cita o plano Pro.
 - **O filtro de prompt injection é uma heurística.** São expressões regulares que barram frases conhecidas em português e inglês. Reformular a frase basta para passar, uma pergunta legítima que cite a frase inteira é bloqueada, e o conteúdo dos documentos não é verificado. Não trate como barreira de segurança.
 - **`/ingest` só lê dentro de `DOCS_DIR`.** Links simbólicos e `..` são resolvidos antes da checagem. A chave é opcional e vem desligada; defina `INGEST_API_KEY` antes de expor a API.
