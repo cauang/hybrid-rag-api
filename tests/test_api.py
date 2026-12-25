@@ -1,7 +1,13 @@
+import asyncio
+import threading
+
+import anyio.to_thread
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from src.main import create_app
+from src.services.llm.client import BaseLLMClient
 
 PLAN_QUESTION = {"message": "Quanto custa o plano Pro e quantos projetos ele permite?"}
 
@@ -148,6 +154,36 @@ def test_ingest_without_documents_keeps_the_index(docs_client, tmp_path):
 def test_app_starts_without_documents(tmp_path, make_settings):
     with TestClient(create_app(make_settings(docs_dir=str(tmp_path)))) as client:
         assert client.get("/health").json()["indexed_chunks"] == 0
+
+
+def test_health_answers_while_slow_llm_calls_fill_the_thread_pool(make_settings):
+    started, release = threading.Event(), threading.Event()
+
+    class SlowLLM(BaseLLMClient):
+        provider_name = "slow"
+
+        def generate(self, question, hits, history=None):
+            started.set()
+            release.wait(10)
+            return "resposta"
+
+    app = create_app(make_settings())
+    app.state.pipeline.llm_client = SlowLLM()
+    app.state.pipeline.ingest_directory()
+
+    async def scenario() -> int:
+        anyio.to_thread.current_default_thread_limiter().total_tokens = 1
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            chat = asyncio.create_task(client.post("/api/v1/chat", json=PLAN_QUESTION))
+            try:
+                assert await asyncio.to_thread(started.wait, 5)
+                return (await asyncio.wait_for(client.get("/health"), timeout=2)).status_code
+            finally:
+                release.set()
+                await chat
+
+    assert asyncio.run(scenario()) == 200
 
 
 def test_ingest_key_is_enforced_only_when_configured(make_settings):

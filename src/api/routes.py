@@ -59,7 +59,8 @@ def _serialize_hit(hit: RetrievalHit) -> SourceItem:
 
 
 @router.get("/health", response_model=HealthResponse, tags=["System"])
-def health(request: Request) -> HealthResponse:
+async def health(request: Request) -> HealthResponse:
+    # `async` keeps it out of the thread pool, which slow LLM calls can fill. It only reads memory.
     pipeline = _get_pipeline(request)
     return HealthResponse(
         status="ok",
