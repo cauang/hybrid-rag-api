@@ -37,7 +37,8 @@ class ExtractiveLLMClient(BaseLLMClient):
 
         top_hits = hits[:2]
         snippets = [
-            f"- {hit.chunk.section} ({hit.chunk.source}): {hit.chunk.content}" for hit in top_hits
+            f"- {hit.chunk.heading_path} ({hit.chunk.source}): {hit.chunk.content}"
+            for hit in top_hits
         ]
         return "Com base na documentação encontrada:\n" + "\n".join(snippets)
 

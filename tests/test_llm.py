@@ -42,6 +42,13 @@ def test_extractive_client_quotes_sources():
     assert "Não encontrei" in ExtractiveLLMClient().generate("q", [])
 
 
+def test_quotes_and_prompt_tell_equal_section_names_apart():
+    chunk = DocumentChunk("p.md#chunk-0", "p.md", "Preço", "R$ 10", parents=("Produto X",))
+    hit = RetrievalHit(chunk, 1.0, 0.5, 0.03)
+    assert "Produto X > Preço (p.md): R$ 10" in ExtractiveLLMClient().generate("q", [hit])
+    assert "Fonte: p.md (Produto X > Preço)" in build_rag_prompt("q", [hit])
+
+
 def test_ollama_client_request_and_response():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url == "http://ollama/api/chat"

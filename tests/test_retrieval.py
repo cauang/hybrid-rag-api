@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 
 import httpx
 import pytest
@@ -58,13 +59,20 @@ def test_documents_without_signal_are_not_ranked():
 
 
 def test_bm25_matches_a_hand_computed_value():
-    index = LexicalIndex([["a", "b"], ["b", "c"]], k1=1.5, b=0.75)
+    index = LexicalIndex([Counter("ab"), Counter("bc")], k1=1.5, b=0.75)
     # df=1, N=2: idf = ln(1 + 1.5/1.5) = ln 2; tf=1 at average length: weight = 2.5/2.5 = 1
     assert index.bm25_scores(["a"]) == pytest.approx([0.693147, 0.0], abs=1e-6)
 
 
+def test_bm25_prefers_the_shorter_of_two_documents_with_the_same_match():
+    index = LexicalIndex([Counter("a"), Counter("abc")], k1=1.5, b=0.75)
+    # df=2, N=2: idf = ln 1.2; average length 2, so K = 1.5 * (0.25 + 0.75 * length / 2)
+    expected = [0.182322 * 2.5 / (1 + 0.9375), 0.182322 * 2.5 / (1 + 2.0625)]
+    assert index.bm25_scores(["a"]) == pytest.approx(expected, abs=1e-6)
+
+
 def test_unknown_query_terms_lower_the_cosine_but_not_the_ranking():
-    index = LexicalIndex([["plano", "pro"], ["plano", "starter", "gratis"]])
+    index = LexicalIndex([Counter(["plano", "pro"]), Counter(["plano", "starter", "gratis"])])
     known = index.tfidf_scores(["plano", "pro"])
     diluted = index.tfidf_scores(["plano", "pro", "saude", "familiar"])
     assert known[0] == pytest.approx(1.0)
@@ -86,6 +94,26 @@ def test_search_respects_top_k_and_handles_no_match(sample_index):
     assert sample_index.search("xyzzy") == []
     assert sample_index.search("???") == []
     assert HybridIndex().search("plano") == []
+
+
+def test_section_titles_and_parent_headings_are_searchable(tmp_path):
+    (tmp_path / "k8s.md").write_text("# Kubernetes\n## Instalação\n### Linux\nUse o apt.")
+    index = HybridIndex()
+    index.build(load_directory(tmp_path))
+    for query in ("kubernetes", "instalação", "linux", "apt"):
+        assert [hit.chunk.section for hit in index.search(query)] == ["Linux"], query
+
+
+def test_own_title_and_text_outrank_a_heading_shared_with_siblings(tmp_path):
+    (tmp_path / "d.md").write_text(
+        "# Deploy e rollback\n## Deploy\nPublica a imagem.\n## Rollback\nVolta a imagem anterior."
+    )
+    index = HybridIndex()
+    index.build(load_directory(tmp_path))
+    for query in ("deploy", "rollback"):
+        first, second = index.search(query)
+        assert first.chunk.section.lower() == query
+        assert first.bm25_score > second.bm25_score > 0
 
 
 def test_gate_accepts_in_scope_and_rejects_unrelated(sample_index):

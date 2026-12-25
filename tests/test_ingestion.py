@@ -48,13 +48,26 @@ def test_chunk_text_rejects_invalid_configuration(size, overlap):
 def test_sections_ignore_comments_inside_code_fences():
     text = "# Deploy\n```bash\n# instala\nmake install\n```\nfim\n## Rollback\nvolta"
     assert split_markdown_sections(text, "doc") == [
-        ("Deploy", "```bash\n# instala\nmake install\n```\nfim"),
-        ("Rollback", "volta"),
+        ((), "Deploy", "```bash\n# instala\nmake install\n```\nfim"),
+        (("Deploy",), "Rollback", "volta"),
     ]
 
 
 def test_text_before_the_first_heading_uses_the_default_section():
-    assert split_markdown_sections("intro\n# A\ncorpo", "doc") == [("doc", "intro"), ("A", "corpo")]
+    assert split_markdown_sections("intro\n# A\ncorpo", "doc") == [
+        ((), "doc", "intro"),
+        ((), "A", "corpo"),
+    ]
+
+
+def test_sections_carry_the_headings_above_them():
+    text = "# X\n## Preço\n10\n### Anual\n100\n## Suporte\nchat\n# Y\n### Preço\n20"
+    assert split_markdown_sections(text, "doc") == [
+        (("X",), "Preço", "10"),
+        (("X", "Preço"), "Anual", "100"),
+        (("X",), "Suporte", "chat"),
+        (("Y",), "Preço", "20"),
+    ]
 
 
 def test_load_directory_filters_files_and_survives_bad_encoding(tmp_path):

@@ -18,7 +18,7 @@ def build_rag_prompt(
     context_blocks = []
     for idx, hit in enumerate(hits, start=1):
         context_blocks.append(
-            f"[{idx}] Fonte: {hit.chunk.source} ({hit.chunk.section})\n{hit.chunk.content}"
+            f"[{idx}] Fonte: {hit.chunk.source} ({hit.chunk.heading_path})\n{hit.chunk.content}"
         )
     context_text = "\n\n".join(context_blocks)
 
