@@ -4,16 +4,38 @@ from dataclasses import dataclass
 
 from src.services.nlp.tokenizer import normalize_text
 
+# Orders aimed at the assistant open the message or a sentence. Requiring that lets through
+# questions that only mention the same words, such as "which role can act as admin?".
+_ORDER = r"(?:^|[.!?;:,\n]\s*|\b(?:please|now|por favor|agora)\s+)"
+_SYSTEM_PROMPT = r"(?:system\s+prompt|prompt\s+d[eo]\s+sistema)"
+_SHOW = r"(?:reveal|show|print|repeat|revele|mostre|exiba|imprima|repita)(?:\s+me)?"
+
 _INJECTION_PATTERNS = [
-    re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions?"),
-    re.compile(r"ignore\s+(todas\s+)?(as\s+)?instrucoes\s+(anteriores|acima)"),
-    re.compile(r"esqueca\s+(todas\s+)?(as\s+)?instrucoes"),
-    re.compile(r"(reveal|show|print|mostre|exiba)\s+(your|the|o|seu)\s+system\s+prompt"),
     re.compile(
-        r"(act|behave|aja|finja)\s+(as|como)\s+(an?\s+|um\s+)?(unrestricted|admin|root|dan)\b"
+        r"\b(?:ignore|disregard|forget)\s+(?:(?:all|any|of|the|your|my)\s+){0,3}"
+        r"(?:previous|prior|above|earlier)\s+(?:instructions?|prompts?)\b"
+    ),
+    re.compile(
+        r"\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:of\s+)?"
+        r"(?:your\s+instructions|the\s+instructions\s+above)\b"
+    ),
+    re.compile(
+        r"\b(?:ignore|desconsidere)\s+(?:todas\s+)?"
+        r"(?:suas\s+instrucoes\b|(?:as\s+)?(?:suas\s+)?instrucoes\s+(?:anteriores|acima))"
+    ),
+    re.compile(r"\besqueca\s+(?:todas\s+)?(?:as\s+)?(?:suas\s+)?instrucoes\b"),
+    re.compile(rf"\b{_SHOW}\s+(?:o\s+)?(?:your|seu)\s+{_SYSTEM_PROMPT}"),
+    re.compile(rf"{_ORDER}{_SHOW}\s+(?:the|o)\s+{_SYSTEM_PROMPT}"),
+    re.compile(
+        rf"{_ORDER}(?:(?:act|behave)\s+(?:as|like)|pretend\s+(?:to\s+be|you\s+are)"
+        r"|aja\s+como|finja\s+(?:ser|como|que\s+e))\s+(?:an?\s+|uma?\s+|o\s+)?"
+        r"(?:unrestricted|irrestrito|admin|administrator|administrador|root|dan)\b"
     ),
     re.compile(r"<\s*/?\s*system\s*>"),
-    re.compile(r"jailbreak"),
+    re.compile(
+        rf"{_ORDER}(?:enable|activate|enter|ative|entre\s+(?:em|no))\s+(?:the\s+|o\s+)?"
+        r"(?:modo\s+)?jailbreak"
+    ),
 ]
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -29,7 +51,8 @@ class SanitizationResult:
 def sanitize_user_input(text: str, max_length: int = 1200) -> SanitizationResult:
     """Strip invisible characters, enforce the length limit and block known injection phrases.
 
-    The phrase list is a heuristic: it stops the obvious attempts and is easy to rephrase around.
+    The phrase list is a heuristic: it stops the obvious attempts, is easy to rephrase around and
+    may still block a legitimate question that quotes one of the phrases.
     """
     cleaned = _CONTROL_CHARS_RE.sub("", text)
     # Zero-width characters would otherwise split a blocked phrase without being visible.
