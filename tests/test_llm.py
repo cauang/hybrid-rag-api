@@ -106,6 +106,43 @@ def test_fallback_answers_are_not_cached(make_settings):
     assert pipeline.answer(QUESTION).cached is True
 
 
+class FlakyEmbedder:
+    name = "fake"
+
+    def __init__(self) -> None:
+        self.fail = False
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        if self.fail:
+            raise httpx.ConnectError("down")
+        return [[1.0, 0.0] for _ in texts]
+
+
+def test_answers_found_while_the_embedder_was_down_are_not_cached(make_settings):
+    embedder = FlakyEmbedder()
+    pipeline = RAGPipeline(make_settings(), embedder=embedder)
+    pipeline.ingest_directory()
+
+    embedder.fail = True
+    assert pipeline.answer(QUESTION).sources[0].vector_backend == "tfidf"
+    embedder.fail = False
+    recovered = pipeline.answer(QUESTION)
+    assert (recovered.sources[0].vector_backend, recovered.cached) == ("fake", False)
+    assert pipeline.answer(QUESTION).cached is True
+
+
+def test_pipeline_applies_the_configured_dense_threshold(make_settings):
+    def sources(threshold: float) -> int:
+        pipeline = RAGPipeline(
+            make_settings(min_dense_relevance_score=threshold), embedder=FlakyEmbedder()
+        )
+        pipeline.ingest_directory()
+        return len(pipeline.answer("pergunta sem termos em comum").sources)
+
+    assert sources(1.0) == 4
+    assert sources(1.01) == 0
+
+
 def test_session_history_reaches_the_model(make_settings):
     prompts = []
 

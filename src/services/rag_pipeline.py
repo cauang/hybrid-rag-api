@@ -137,7 +137,8 @@ class RAGPipeline:
         )
         if session_id:
             self.memory.add_exchange(session_id, question, reply)
-        elif not used_fallback:  # a transient outage must not be served for a whole TTL
+        # A transient outage, of the LLM or of the embedder, must not be served for a whole TTL.
+        elif not used_fallback and hits[0].vector_backend == self.index.vector_backend:
             self.cache.set(cache_key, result)
         return result
 
