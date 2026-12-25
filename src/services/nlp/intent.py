@@ -12,7 +12,7 @@ class UserIntent(StrEnum):
 
 
 _GREETING_RE = re.compile(
-    r"^(oi|ola|bom dia|boa tarde|boa noite|e ai|fala|hello|hi|hey)\b[!\.,\s]*$"
+    r"^((oi|ola|bom dia|boa tarde|boa noite|tudo bem|e ai|fala|hello|hi|hey)\b[!\?\.,\s]*)+$"
 )
 _THANKS_RE = re.compile(r"^(obrigad[oa]|valeu|vlw|thanks|thank you|muito obrigad[oa])\b[!\.,\s]*$")
 _HELP_RE = re.compile(r"^(ajuda|help|o que voce faz|como funciona|what can you do)\??[!\.,\s]*$")

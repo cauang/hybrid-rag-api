@@ -7,7 +7,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.routes import router
 from src.core.config import Settings, get_settings
+from src.ingestion.loader import NoDocumentsError
 from src.services.rag_pipeline import RAGPipeline
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -17,7 +20,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        pipeline.ingest_directory()
+        try:
+            pipeline.ingest_directory()
+        except NoDocumentsError:
+            logger.warning("Starting with an empty index: no documents in DOCS_DIR")
         yield
 
     app = FastAPI(

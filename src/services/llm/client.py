@@ -37,7 +37,8 @@ class ExtractiveLLMClient(BaseLLMClient):
 
         top_hits = hits[:2]
         snippets = [
-            f"- {hit.chunk.section} ({hit.chunk.source}): {hit.chunk.content}" for hit in top_hits
+            f"- {hit.chunk.heading_path} ({hit.chunk.source}): {hit.chunk.content}"
+            for hit in top_hits
         ]
         return "Com base na documentação encontrada:\n" + "\n".join(snippets)
 
@@ -105,9 +106,6 @@ class OpenAICompatibleLLMClient(BaseLLMClient):
         hits: list[RetrievalHit],
         history: list[ConversationTurn] | None = None,
     ) -> str:
-        if not self.api_key:
-            raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
-
         prompt = build_rag_prompt(question=question, hits=hits, history=history)
         payload = {
             "model": self.model,
@@ -117,10 +115,11 @@ class OpenAICompatibleLLMClient(BaseLLMClient):
                 {"role": "user", "content": prompt},
             ],
         }
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
             response = client.post(
                 f"{self.base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}"},
+                headers=headers,
                 json=payload,
             )
         response.raise_for_status()

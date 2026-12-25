@@ -14,6 +14,11 @@ class DocumentChunk:
     source: str
     section: str
     content: str
+    parents: tuple[str, ...] = ()  # headings above the section, document title first
+
+    @property
+    def heading_path(self) -> str:
+        return " > ".join((*self.parents, self.section))
 
 
 class DocsDirNotAllowedError(ValueError):
@@ -22,6 +27,10 @@ class DocsDirNotAllowedError(ValueError):
 
 class DocsDirNotFoundError(ValueError):
     """The requested directory is allowed but does not exist."""
+
+
+class NoDocumentsError(ValueError):
+    """The directory has nothing to index."""
 
 
 _HEADING_RE = re.compile(r"^(#{1,3})\s+(.+)$")
@@ -49,9 +58,17 @@ def resolve_docs_dir(requested: str, allowed_root: str | Path) -> Path:
     return target
 
 
-def split_markdown_sections(text: str, default_section: str) -> list[tuple[str, str]]:
-    """Split markdown text by H1-H3 headings, ignoring `#` lines inside fenced code blocks."""
-    sections: list[tuple[str, str]] = []
+def split_markdown_sections(
+    text: str, default_section: str
+) -> list[tuple[tuple[str, ...], str, str]]:
+    """Split markdown text by H1-H3 headings, ignoring `#` lines inside fenced code blocks.
+
+    Returns (parent headings, title, body). A heading without text of its own yields no section,
+    but still shows up as a parent of the sections below it.
+    """
+    sections: list[tuple[tuple[str, ...], str, str]] = []
+    open_headings: list[tuple[int, str]] = []
+    parents: tuple[str, ...] = ()
     current_title = default_section
     current_lines: list[str] = []
     open_fence: str | None = None
@@ -70,15 +87,19 @@ def split_markdown_sections(text: str, default_section: str) -> list[tuple[str, 
         if heading:
             body = "\n".join(current_lines).strip()
             if body:
-                sections.append((current_title, body))
+                sections.append((parents, current_title, body))
+            level = len(heading.group(1))
             current_title = heading.group(2).strip()
+            open_headings = [item for item in open_headings if item[0] < level]
+            parents = tuple(title for _, title in open_headings)
+            open_headings.append((level, current_title))
             current_lines = []
         else:
             current_lines.append(line)
 
     trailing = "\n".join(current_lines).strip()
     if trailing:
-        sections.append((current_title, trailing))
+        sections.append((parents, current_title, trailing))
 
     return sections
 
@@ -135,7 +156,7 @@ def load_directory(
     """Load every .md and .txt file under a directory as DocumentChunk items."""
     root = Path(docs_dir)
     if not root.is_dir():
-        logger.warning("Docs directory not found, nothing to index")
+        logger.warning("Docs directory not found")
         return []
 
     chunks: list[DocumentChunk] = []
@@ -149,7 +170,7 @@ def load_directory(
             continue
 
         idx = 0
-        for section_title, section_body in split_markdown_sections(raw, file_path.stem):
+        for parents, section_title, section_body in split_markdown_sections(raw, file_path.stem):
             for piece in chunk_text(section_body, chunk_size, chunk_overlap):
                 chunks.append(
                     DocumentChunk(
@@ -157,6 +178,7 @@ def load_directory(
                         source=rel_source,
                         section=section_title,
                         content=piece,
+                        parents=parents,
                     )
                 )
                 idx += 1

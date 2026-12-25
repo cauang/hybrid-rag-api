@@ -7,29 +7,26 @@ from src.services.retrieval.hybrid_index import TFIDF_BACKEND, RetrievalHit
 class RelevanceAssessment:
     is_relevant: bool
     filtered_hits: list[RetrievalHit]
-    top_score: float
 
 
 def evaluate_relevance(
     hits: list[RetrievalHit],
-    min_score: float = 0.10,
+    min_coverage: float = 0.45,
     min_dense_score: float = 0.5,
 ) -> RelevanceAssessment:
     """Drop weak hits so that out-of-scope questions are refused instead of answered.
 
-    The gate reads the cosine similarity, never the RRF score: RRF only encodes positions, so the
-    best hit for an absurd question scores as high as the best hit for a perfect one. Raw BM25 is
-    not used either, because it has no upper bound and grows with corpus size. Sparse and dense
-    cosines live on different scales, hence the two thresholds.
+    A hit stays when it holds enough of the question's own words, or when a dense embedder finds
+    it close enough. Either signal is sufficient: embeddings catch paraphrases, and exact terms
+    such as an error code must not be lost because their cosine is low.
+
+    The other scores do not measure relevance. RRF only encodes positions, raw BM25 has no upper
+    bound, and the TF-IDF cosine also falls with the length of the chunk.
     """
     filtered = [
         hit
         for hit in hits
-        if hit.vector_score
-        >= (min_score if hit.vector_backend == TFIDF_BACKEND else min_dense_score)
+        if hit.term_coverage >= min_coverage
+        or (hit.vector_backend != TFIDF_BACKEND and hit.vector_score >= min_dense_score)
     ]
-    return RelevanceAssessment(
-        is_relevant=bool(filtered),
-        filtered_hits=filtered,
-        top_score=max((hit.vector_score for hit in hits), default=0.0),
-    )
+    return RelevanceAssessment(is_relevant=bool(filtered), filtered_hits=filtered)

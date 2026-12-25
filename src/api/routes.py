@@ -13,7 +13,7 @@ from src.api.schemas import (
     SearchResponse,
     SourceItem,
 )
-from src.ingestion.loader import DocsDirNotAllowedError, DocsDirNotFoundError
+from src.ingestion.loader import DocsDirNotAllowedError, DocsDirNotFoundError, NoDocumentsError
 from src.services.rag_pipeline import RAGPipeline
 from src.services.retrieval.hybrid_index import RetrievalHit
 
@@ -54,11 +54,13 @@ def _serialize_hit(hit: RetrievalHit) -> SourceItem:
         vector_score=round(hit.vector_score, 4),
         hybrid_score=round(hit.hybrid_score, 6),
         vector_backend=hit.vector_backend,
+        term_coverage=round(hit.term_coverage, 4),
     )
 
 
 @router.get("/health", response_model=HealthResponse, tags=["System"])
-def health(request: Request) -> HealthResponse:
+async def health(request: Request) -> HealthResponse:
+    # `async` keeps it out of the thread pool, which slow LLM calls can fill. It only reads memory.
     pipeline = _get_pipeline(request)
     return HealthResponse(
         status="ok",
@@ -108,6 +110,7 @@ def chat(payload: ChatRequest, request: Request) -> ChatResponse:
         400: {"description": "docs_dir is outside DOCS_DIR or is not a valid path"},
         401: {"description": "Invalid or missing X-API-Key (only when INGEST_API_KEY is set)"},
         404: {"description": "docs_dir does not exist"},
+        409: {"description": "Nothing to index in the directory. The current index is kept"},
     },
 )
 def reindex(request: Request, payload: IngestRequest | None = None) -> IngestResponse:
@@ -119,4 +122,6 @@ def reindex(request: Request, payload: IngestRequest | None = None) -> IngestRes
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except DocsDirNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except NoDocumentsError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return IngestResponse(indexed_chunks=count, docs_dir=requested or pipeline.settings.docs_dir)

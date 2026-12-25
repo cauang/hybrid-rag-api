@@ -18,13 +18,13 @@ def build_rag_prompt(
     context_blocks = []
     for idx, hit in enumerate(hits, start=1):
         context_blocks.append(
-            f"[{idx}] Fonte: {hit.chunk.source} ({hit.chunk.section})\n{hit.chunk.content}"
+            f"[{idx}] Fonte: {hit.chunk.source} ({hit.chunk.heading_path})\n{hit.chunk.content}"
         )
     context_text = "\n\n".join(context_blocks)
 
     history_block = ""
     if history:
-        turns = "\n".join(f"{turn.role}: {turn.content}" for turn in history[-4:])
+        turns = "\n".join(f"{turn.role}: {turn.content}" for turn in history)
         history_block = f"\nHistórico recente:\n{turns}\n"
 
     return (

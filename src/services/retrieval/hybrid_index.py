@@ -11,6 +11,11 @@ logger = logging.getLogger(__name__)
 
 TFIDF_BACKEND = "tfidf"
 
+# A section title says what the chunk is about. The headings above it are shared by its siblings,
+# so they place the chunk in the document but must not outweigh its own text.
+_SECTION_WEIGHT = 2.0
+_PARENTS_WEIGHT = 0.5
+
 
 @dataclass(frozen=True)
 class RetrievalHit:
@@ -19,6 +24,7 @@ class RetrievalHit:
     vector_score: float  # cosine similarity, computed by `vector_backend`
     hybrid_score: float  # Reciprocal Rank Fusion of both rankings
     vector_backend: str = TFIDF_BACKEND
+    term_coverage: float = 0.0  # share of the question's terms found in the chunk
 
 
 @dataclass(frozen=True)
@@ -29,6 +35,19 @@ class _Snapshot:
     lexical: LexicalIndex
     embeddings: list[list[float]] | None
     generation: int
+
+
+def _term_weights(chunk: DocumentChunk) -> dict[str, float]:
+    fields = (
+        (chunk.section, _SECTION_WEIGHT),
+        (chunk.content, 1.0),
+        (" ".join(chunk.parents), _PARENTS_WEIGHT),
+    )
+    weights: dict[str, float] = {}
+    for text, weight in fields:
+        for token in tokenize(text):
+            weights[token] = weights.get(token, 0.0) + weight
+    return weights
 
 
 def rank_by_score(scores: list[float]) -> dict[int, int]:
@@ -77,11 +96,11 @@ class HybridIndex:
         return TFIDF_BACKEND
 
     def build(self, chunks: list[DocumentChunk]) -> int:
-        texts = [f"{chunk.section} {chunk.content}" for chunk in chunks]
+        texts = [f"{chunk.heading_path} {chunk.content}" for chunk in chunks]
         with self._build_lock:
             self._snapshot = _Snapshot(
                 chunks=list(chunks),
-                lexical=LexicalIndex([tokenize(text) for text in texts]),
+                lexical=LexicalIndex([_term_weights(chunk) for chunk in chunks]),
                 embeddings=self._embed(texts) if texts else None,
                 generation=self._snapshot.generation + 1,
             )
@@ -98,6 +117,7 @@ class HybridIndex:
             vector_scores = snapshot.lexical.tfidf_scores(query_tokens)
             backend = TFIDF_BACKEND
 
+        coverage = snapshot.lexical.coverage(query_tokens)
         fused = reciprocal_rank_fusion(
             [rank_by_score(bm25_scores), rank_by_score(vector_scores)], k=self._rrf_k
         )
@@ -109,6 +129,7 @@ class HybridIndex:
                 vector_score=vector_scores[idx],
                 hybrid_score=fused[idx],
                 vector_backend=backend,
+                term_coverage=coverage[idx],
             )
             for idx in best
         ]

@@ -10,10 +10,13 @@ class ConversationTurn:
 
 
 class ConversationMemory:
-    """Recent turns per session, bounded in turns and in sessions (least recently used go first)."""
+    """Recent turns per session, bounded in turns and in sessions (least recently used go first).
+
+    A turn is a question with its answer. `max_turns=0` keeps no history.
+    """
 
     def __init__(self, max_turns: int = 6, max_sessions: int = 1000) -> None:
-        self._max_messages = max(2, max_turns * 2)
+        self._max_messages = max_turns * 2
         self._max_sessions = max_sessions
         self._sessions: OrderedDict[str, deque[ConversationTurn]] = OrderedDict()
         self._lock = threading.Lock()
