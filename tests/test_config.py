@@ -13,6 +13,7 @@ def test_choices_are_normalized(make_settings):
         {"llm_provider": "olama"},
         {"embedding_provider": "openai"},
         {"chunk_size": 100, "chunk_overlap": 100},
+        {"memory_max_turns": -1},
     ],
 )
 def test_invalid_settings_fail_at_startup(make_settings, overrides):

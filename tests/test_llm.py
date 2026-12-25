@@ -28,12 +28,12 @@ def _openai(handler, api_key: str = "test-key") -> OpenAICompatibleLLMClient:
     return OpenAICompatibleLLMClient("http://llm/v1", api_key, "gpt", transport=transport)
 
 
-def test_prompt_contains_context_question_and_only_the_recent_history():
-    history = [ConversationTurn("user", f"turno {i}") for i in range(6)]
+def test_prompt_contains_context_question_and_the_whole_history():
+    history = [ConversationTurn("user", f"turno {i}") for i in range(12)]
     prompt = build_rag_prompt("E agora?", [HIT], history)
     assert "[1] Fonte: d.md (Rollback)\nLeva 15 s." in prompt
     assert "E agora?" in prompt
-    assert "turno 5" in prompt and "turno 1" not in prompt
+    assert all(f"user: turno {i}\n" in prompt for i in range(12))
 
 
 def test_extractive_client_quotes_sources():
@@ -143,19 +143,22 @@ def test_pipeline_applies_the_configured_dense_threshold(make_settings):
     assert sources(1.01) == 0
 
 
-def test_session_history_reaches_the_model(make_settings):
+@pytest.mark.parametrize("max_turns, expected", [(0, []), (1, [3]), (3, [1, 2, 3])])
+def test_memory_max_turns_decides_how_much_history_reaches_the_model(
+    make_settings, max_turns, expected
+):
     prompts = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         prompts.append(json.loads(request.content)["messages"][1]["content"])
         return httpx.Response(200, json={"message": {"content": "resposta"}})
 
-    pipeline = RAGPipeline(make_settings(), llm_client=_ollama(handler))
+    pipeline = RAGPipeline(make_settings(memory_max_turns=max_turns), llm_client=_ollama(handler))
     pipeline.ingest_directory()
-    pipeline.answer(QUESTION, session_id="s")
-    pipeline.answer("Como configurar variáveis de ambiente?", session_id="s")
-    assert QUESTION not in prompts[0].split("Pergunta do usuário")[0]
-    assert QUESTION in prompts[1]
+    for i in range(5):
+        pipeline.answer(f"{QUESTION} #{i}", session_id="s")
+    history = prompts[-1].split("Pergunta do usuário")[0]
+    assert [i for i in range(5) if f"#{i}" in history] == expected
 
 
 def test_build_llm_client_selects_the_provider(make_settings):

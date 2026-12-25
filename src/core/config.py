@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     min_term_coverage: float = 0.5
     min_dense_relevance_score: float = 0.5
 
-    memory_max_turns: int = 6
+    memory_max_turns: int = Field(default=6, ge=0)
     memory_max_sessions: int = Field(default=1000, ge=1)
     cache_ttl_seconds: int = 300
     cache_max_items: int = 256

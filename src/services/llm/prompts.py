@@ -24,7 +24,7 @@ def build_rag_prompt(
 
     history_block = ""
     if history:
-        turns = "\n".join(f"{turn.role}: {turn.content}" for turn in history[-4:])
+        turns = "\n".join(f"{turn.role}: {turn.content}" for turn in history)
         history_block = f"\nHistórico recente:\n{turns}\n"
 
     return (
