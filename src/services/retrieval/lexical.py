@@ -66,6 +66,21 @@ class LexicalIndex:
             scores.append(dot / (query_norm * norm) if dot else 0.0)
         return scores
 
+    def coverage(self, query_tokens: list[str]) -> list[float]:
+        """Share of the question found in each document, in [0, 1].
+
+        Terms weigh by IDF, so rare words count more, and words the corpus has never seen count
+        the most. Repeating a word changes nothing, and neither does the document length.
+        """
+        idf = {term: self._idf.get(term, self._unseen_idf) for term in set(query_tokens)}
+        total = sum(idf.values())
+        if not total:
+            return [0.0] * len(self._term_freqs)
+        return [
+            sum(weight * min(term_freq.get(term, 0.0), 1.0) for term, weight in idf.items()) / total
+            for term_freq in self._term_freqs
+        ]
+
 
 def _norm(vector: dict[str, float]) -> float:
     return math.sqrt(sum(value * value for value in vector.values()))

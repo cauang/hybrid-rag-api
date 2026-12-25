@@ -6,7 +6,6 @@ from evaluation.run import (
     OUT_OF_SCOPE,
     GateOutcome,
     Question,
-    default_threshold,
     gate_outcome,
     load_questions,
     main,
@@ -16,6 +15,7 @@ from evaluation.run import (
     section_id,
     threshold_gate,
 )
+from src.core.config import Settings
 from src.ingestion.loader import load_directory
 from src.services.retrieval.hybrid_index import HybridIndex
 from tests.conftest import SAMPLE_DOCS
@@ -54,9 +54,9 @@ def test_an_answer_from_the_wrong_section_counts_as_accepted_but_not_right(sampl
     hits = {"q": sample_index.search("erro 429")}
     found = section_id(hits["q"][0])
 
-    def outcome(relevant: list[str], threshold: float) -> GateOutcome:
+    def outcome(relevant: list[str], coverage: float) -> GateOutcome:
         question = Question("q", "everyday", "erro 429", relevant)
-        return gate_outcome([question], hits, threshold_gate(threshold))
+        return gate_outcome([question], hits, threshold_gate(coverage))
 
     assert outcome([found], 0.1) == GateOutcome(total=1, accepted=1, right=1)
     assert outcome(["other.md#Outra"], 0.1) == GateOutcome(total=1, accepted=1, right=0)
@@ -67,7 +67,7 @@ def test_an_answer_from_the_wrong_section_counts_as_accepted_but_not_right(sampl
 # minimum on purpose, because a failing one would invite tuning against them.
 @pytest.mark.parametrize(
     "kind, recall_at_3, right",
-    [("direct", 1.0, 10), ("paraphrase", 0.5, 0), ("everyday", 0.93, 4)],
+    [("direct", 1.0, 10), ("paraphrase", 0.6, 0), ("everyday", 1.0, 16)],
 )
 def test_minimum_quality_on_answerable_questions(sample_index, kind, recall_at_3, right):
     questions = _tuning(kind)
@@ -77,14 +77,14 @@ def test_minimum_quality_on_answerable_questions(sample_index, kind, recall_at_3
         for q in questions
     ]
     assert sum(recalls) / len(recalls) >= recall_at_3
-    assert gate_outcome(questions, hits, threshold_gate(default_threshold("tfidf"))).right >= right
+    assert gate_outcome(questions, hits, threshold_gate()).right >= right
 
 
-@pytest.mark.parametrize("kind, refused", [("out_of_scope", 6), ("near_domain", 5)])
+@pytest.mark.parametrize("kind, refused", [("out_of_scope", 8), ("near_domain", 8)])
 def test_minimum_refusals(sample_index, kind, refused):
     questions = _tuning(kind)
     hits = {q.id: sample_index.search(q.question) for q in questions}
-    outcome = gate_outcome(questions, hits, threshold_gate(default_threshold("tfidf")))
+    outcome = gate_outcome(questions, hits, threshold_gate())
     assert outcome.total - outcome.accepted >= refused
 
 
@@ -93,7 +93,7 @@ def test_report_keeps_held_out_questions_apart(monkeypatch, capsys):
     main()
     tuning, held_out = capsys.readouterr().out.split("## Held-out")
     assert "hybrid (RRF)" in tuning and "hybrid (RRF)" in held_out
-    assert tuning.count("| cosine >=") > held_out.count("| cosine >=") == 1
+    assert tuning.count("| coverage >=") > held_out.count("| coverage >=") == 1
 
 
 class FakeDenseEmbedder:
@@ -108,7 +108,8 @@ def test_dense_report_covers_the_configured_threshold(monkeypatch, capsys):
     monkeypatch.setattr(run, "build_embedder", lambda _: FakeDenseEmbedder())
     main()
     report = capsys.readouterr().out
-    assert f"cosine >= {default_threshold('ollama'):.2f} (default)" in report
+    default = Settings.model_fields["min_dense_relevance_score"].default
+    assert f"cosine >= {default:.2f} (default)" in report
     assert "cosine >= 0.70" in report
 
 

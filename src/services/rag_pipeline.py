@@ -109,7 +109,7 @@ class RAGPipeline:
 
         relevance = evaluate_relevance(
             self.search(question),
-            min_score=self.settings.min_relevance_score,
+            min_coverage=self.settings.min_term_coverage,
             min_dense_score=self.settings.min_dense_relevance_score,
         )
         if not relevance.is_relevant:

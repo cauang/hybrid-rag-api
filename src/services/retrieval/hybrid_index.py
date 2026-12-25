@@ -24,6 +24,7 @@ class RetrievalHit:
     vector_score: float  # cosine similarity, computed by `vector_backend`
     hybrid_score: float  # Reciprocal Rank Fusion of both rankings
     vector_backend: str = TFIDF_BACKEND
+    term_coverage: float = 0.0  # share of the question's terms found in the chunk
 
 
 @dataclass(frozen=True)
@@ -116,6 +117,7 @@ class HybridIndex:
             vector_scores = snapshot.lexical.tfidf_scores(query_tokens)
             backend = TFIDF_BACKEND
 
+        coverage = snapshot.lexical.coverage(query_tokens)
         fused = reciprocal_rank_fusion(
             [rank_by_score(bm25_scores), rank_by_score(vector_scores)], k=self._rrf_k
         )
@@ -127,6 +129,7 @@ class HybridIndex:
                 vector_score=vector_scores[idx],
                 hybrid_score=fused[idx],
                 vector_backend=backend,
+                term_coverage=coverage[idx],
             )
             for idx in best
         ]

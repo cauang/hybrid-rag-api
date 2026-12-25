@@ -23,6 +23,7 @@ def test_search_returns_scored_sources(client):
     assert top["source"] == "troubleshooting.md"
     assert top["vector_backend"] == "tfidf"
     assert top["bm25_score"] > 0 and top["hybrid_score"] > 0
+    assert top["term_coverage"] == 1.0
 
 
 def test_search_top_k_defaults_to_the_setting(make_settings):

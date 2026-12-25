@@ -34,7 +34,7 @@ class Settings(BaseSettings):
 
     embedding_provider: EmbeddingProvider = "tfidf"
     ollama_embedding_model: str = "bge-m3"
-    min_relevance_score: float = 0.10
+    min_term_coverage: float = 0.5
     min_dense_relevance_score: float = 0.5
 
     memory_max_turns: int = 6

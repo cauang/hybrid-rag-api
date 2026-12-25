@@ -125,15 +125,62 @@ def test_gate_accepts_in_scope_and_rejects_unrelated(sample_index):
     assert evaluate_relevance([]).is_relevant is False
 
 
-def test_gate_uses_the_threshold_of_each_backend_and_ignores_rrf():
-    def hit(backend: str) -> RetrievalHit:
-        return RetrievalHit(CHUNKS[0], 9.0, 0.3, hybrid_score=1.0, vector_backend=backend)
+@pytest.mark.parametrize(
+    "backend, cosine, coverage, accepted",
+    [
+        ("tfidf", 0.9, 0.4, False),
+        ("tfidf", 0.1, 0.5, True),
+        ("ollama:bge-m3", 0.4, 0.4, False),
+        ("ollama:bge-m3", 0.6, 0.0, True),
+        ("ollama:bge-m3", 0.4, 0.5, True),
+    ],
+)
+def test_gate_needs_enough_shared_terms_or_a_high_dense_cosine(backend, cosine, coverage, accepted):
+    hit = RetrievalHit(CHUNKS[0], 9.0, cosine, 1.0, vector_backend=backend, term_coverage=coverage)
+    assert evaluate_relevance([hit], 0.5, min_dense_score=0.5).is_relevant is accepted
 
-    def accepts(backend: str) -> bool:
-        return evaluate_relevance([hit(backend)], 0.1, min_dense_score=0.5).is_relevant
 
-    assert accepts("tfidf") is True
-    assert accepts("ollama:bge-m3") is False
+def test_coverage_is_the_idf_share_of_the_question_found_in_the_document():
+    index = LexicalIndex([Counter(["plano", "pro"]), Counter(["plano"]), {"plano": 0.5}])
+    # N=3: idf(plano) = ln(1 + 1/3), idf(pro) = ln(1 + 2.5/1.5), idf(saude) = ln(1 + 3.5/0.5)
+    plano, pro, saude = 0.287682, 0.980829, 2.079442
+    total = plano + pro + saude
+    assert index.coverage(["plano", "pro", "saude"]) == pytest.approx(
+        [(plano + pro) / total, plano / total, 0.5 * plano / total], abs=1e-5
+    )
+    assert index.coverage(["pro"]) == [1.0, 0.0, 0.0]
+    assert index.coverage([]) == [0.0, 0.0, 0.0]
+
+
+@pytest.mark.parametrize(
+    "question, section",
+    [
+        ("Quanto custa o plano Pro?", "Planos Disponíveis"),
+        ("Olá, bom dia! Você poderia me explicar como faço rollback?", "Rollback Rápido"),
+    ],
+)
+def test_gate_answers_everyday_wording_from_the_right_section(sample_index, question, section):
+    sources = evaluate_relevance(sample_index.search(question)).filtered_hits
+    assert sources[0].chunk.section == section
+
+
+def test_repeating_a_word_does_not_buy_relevance(sample_index):
+    hits = sample_index.search("plano plano plano plano receita de bolo")
+    assert hits and evaluate_relevance(hits).is_relevant is False
+
+
+def test_exact_terms_pass_the_gate_when_the_dense_cosine_is_low():
+    class LowCosine:
+        name = "fake"
+
+        def embed(self, texts: list[str]) -> list[list[float]]:
+            return [[0.3, 0.954] if text == "erro 429" else [1.0, 0.0] for text in texts]
+
+    index = HybridIndex(embedder=LowCosine())
+    index.build(load_directory(SAMPLE_DOCS))
+    sources = evaluate_relevance(index.search("erro 429"), min_dense_score=0.5).filtered_hits
+    assert [hit.chunk.section for hit in sources] == ["Erro 429 Too Many Requests"]
+    assert sources[0].vector_backend == "fake" and sources[0].vector_score < 0.5
 
 
 def test_dense_backend_finds_a_paraphrase_that_shares_no_term():

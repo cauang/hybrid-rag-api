@@ -54,6 +54,7 @@ def _serialize_hit(hit: RetrievalHit) -> SourceItem:
         vector_score=round(hit.vector_score, 4),
         hybrid_score=round(hit.hybrid_score, 6),
         vector_backend=hit.vector_backend,
+        term_coverage=round(hit.term_coverage, 4),
     )
 
 

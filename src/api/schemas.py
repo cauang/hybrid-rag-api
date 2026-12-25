@@ -12,6 +12,9 @@ class SourceItem(BaseModel):
         description="Reciprocal Rank Fusion score. Only orders results, not a relevance measure"
     )
     vector_backend: str = Field(description="`tfidf` (sparse) or `ollama:<model>` (dense)")
+    term_coverage: float = Field(
+        description="Share of the question's terms found in the chunk, from 0 to 1, weighted by IDF"
+    )
 
 
 class ChatRequest(BaseModel):
