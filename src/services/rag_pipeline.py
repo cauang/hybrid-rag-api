@@ -2,7 +2,12 @@ import logging
 from dataclasses import dataclass, replace
 
 from src.core.config import Settings
-from src.ingestion.loader import DocumentChunk, load_directory, resolve_docs_dir
+from src.ingestion.loader import (
+    DocumentChunk,
+    NoDocumentsError,
+    load_directory,
+    resolve_docs_dir,
+)
 from src.services.conversation.cache import TTLCache
 from src.services.conversation.memory import ConversationMemory
 from src.services.llm.client import BaseLLMClient, ExtractiveLLMClient, build_llm_client
@@ -79,6 +84,9 @@ class RAGPipeline:
         )
 
     def ingest_chunks(self, chunks: list[DocumentChunk]) -> int:
+        """Replace the index. Without chunks it raises and the current index keeps answering."""
+        if not chunks:
+            raise NoDocumentsError("No .md or .txt content to index, the current index was kept")
         count = self.index.build(chunks)
         self.cache.clear()
         logger.info("Indexed %d chunks (vector backend: %s)", count, self.index.vector_backend)

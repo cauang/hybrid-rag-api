@@ -132,6 +132,24 @@ def test_ingest_of_a_missing_directory_keeps_the_index(docs_client, tmp_path):
     assert docs_client.get("/health").json()["indexed_chunks"] == 2
 
 
+def test_ingest_without_documents_keeps_the_index(docs_client, tmp_path):
+    (tmp_path / "docs" / "empty").mkdir()
+    empty = docs_client.post("/api/v1/ingest", json={"docs_dir": f"{tmp_path}/docs/empty"})
+    (tmp_path / "docs").rename(tmp_path / "moved")
+    missing_root = docs_client.post("/api/v1/ingest")
+
+    for response in (empty, missing_root):
+        assert response.status_code == 409
+        assert "index was kept" in response.json()["detail"]
+    assert docs_client.get("/health").json()["indexed_chunks"] == 2
+    assert docs_client.get("/api/v1/search", params={"q": "alfa"}).json()["total_hits"] == 1
+
+
+def test_app_starts_without_documents(tmp_path, make_settings):
+    with TestClient(create_app(make_settings(docs_dir=str(tmp_path)))) as client:
+        assert client.get("/health").json()["indexed_chunks"] == 0
+
+
 def test_ingest_key_is_enforced_only_when_configured(make_settings):
     with TestClient(create_app(make_settings(ingest_api_key="chave-é"))) as client:
         assert client.post("/api/v1/ingest").status_code == 401

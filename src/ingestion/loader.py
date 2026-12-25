@@ -29,6 +29,10 @@ class DocsDirNotFoundError(ValueError):
     """The requested directory is allowed but does not exist."""
 
 
+class NoDocumentsError(ValueError):
+    """The directory has nothing to index."""
+
+
 _HEADING_RE = re.compile(r"^(#{1,3})\s+(.+)$")
 _FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
 
@@ -152,7 +156,7 @@ def load_directory(
     """Load every .md and .txt file under a directory as DocumentChunk items."""
     root = Path(docs_dir)
     if not root.is_dir():
-        logger.warning("Docs directory not found, nothing to index")
+        logger.warning("Docs directory not found")
         return []
 
     chunks: list[DocumentChunk] = []
