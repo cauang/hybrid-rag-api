@@ -8,8 +8,15 @@ services:
         required: false
     environment:
       # These two differ inside the container, so they override whatever .env says.
-      DOCS_DIR: /app/sample_docs
+      DOCS_DIR: /app/docs
       OLLAMA_BASE_URL: ${DOCKER_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    volumes:
+      - type: bind
+        source: ${DOCKER_DOCS_DIR:-./sample_docs}
+        target: /app/docs
+        read_only: true
+        bind:
+          create_host_path: false # a wrong path is an error, not a new empty folder
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
