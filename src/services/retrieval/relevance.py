@@ -11,7 +11,7 @@ class RelevanceAssessment:
 
 def evaluate_relevance(
     hits: list[RetrievalHit],
-    min_coverage: float = 0.5,
+    min_coverage: float = 0.45,
     min_dense_score: float = 0.5,
 ) -> RelevanceAssessment:
     """Drop weak hits so that out-of-scope questions are refused instead of answered.

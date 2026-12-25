@@ -46,8 +46,8 @@ def test_the_key_is_optional_for_other_servers_and_providers(make_settings, over
 
 def test_startup_errors_do_not_print_secrets():
     with pytest.raises(ValidationError) as error:
-        Settings(_env_file=None, chunk_size=1, chunk_overlap=2, ingest_api_key="s3cret")
-    assert "s3cret" not in str(error.value)
+        Settings(_env_file=None, chunk_size=1, chunk_overlap=2, ingest_api_key="k3y")
+    assert "k3y" not in str(error.value)
 
 
 def test_env_example_documents_the_defaults(make_settings):

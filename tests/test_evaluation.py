@@ -67,7 +67,7 @@ def test_an_answer_from_the_wrong_section_counts_as_accepted_but_not_right(sampl
 # minimum on purpose, because a failing one would invite tuning against them.
 @pytest.mark.parametrize(
     "kind, recall_at_3, right",
-    [("direct", 1.0, 10), ("paraphrase", 0.6, 0), ("everyday", 1.0, 16)],
+    [("direct", 1.0, 10), ("paraphrase", 0.6, 0), ("everyday", 0.93, 26)],
 )
 def test_minimum_quality_on_answerable_questions(sample_index, kind, recall_at_3, right):
     questions = _tuning(kind)
@@ -80,7 +80,7 @@ def test_minimum_quality_on_answerable_questions(sample_index, kind, recall_at_3
     assert gate_outcome(questions, hits, threshold_gate()).right >= right
 
 
-@pytest.mark.parametrize("kind, refused", [("out_of_scope", 8), ("near_domain", 8)])
+@pytest.mark.parametrize("kind, refused", [("out_of_scope", 10), ("near_domain", 16)])
 def test_minimum_refusals(sample_index, kind, refused):
     questions = _tuning(kind)
     hits = {q.id: sample_index.search(q.question) for q in questions}

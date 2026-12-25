@@ -16,7 +16,8 @@ _STOPWORDS = frozenset(
     "isso aquele aquela aquilo dele dela deles delas ja nao sim so tambem muito muita muitos "
     "muitas algum alguma alguns algumas cada todo toda todos todas aqui ai la entao ainda agora "
     # Portuguese: auxiliary and generic verbs
-    "e sao era ser foi sendo esta estao estou estava estar ha haver tem tenho temos ter tendo "
+    "e sao sou somos era eram ser foi fui foram seja seria sendo esta estao estou estava estar "
+    "fica ficam ficar ficou ha haver tem tenho temos ter tendo "
     "existe existem pode podem posso podemos poder poderia dever deve devem devo vai vao vou faz "
     "faco fazem fazer feito quero quer queria gostaria preciso precisa precisam precisar saber sei "
     # Portuguese: polite wording around a question
@@ -27,8 +28,9 @@ _STOPWORDS = frozenset(
     "or please should that the this to was we what when where which who why will with would you "
     "your help".split()
 )
-# Greetings made of words that mean something elsewhere, such as "dia" in "primeiro dia útil".
-_GREETING_PHRASES_RE = re.compile(r"\b(?:bom dia|boa (?:tarde|noite)|tudo (?:bem|bom))\b")
+# Greetings and question openers made of words that mean something elsewhere, such as "dia" in
+# "primeiro dia útil" or "tempo" in "tempo médio".
+_PHRASES_RE = re.compile(r"\b(?:bom dia|boa (?:tarde|noite)|tudo (?:bem|bom)|quanto tempo)\b")
 
 # Documents usually state a price as an amount, "R$ 10", without the word "preço". A bare "$" is
 # left out because "$1" is common in shell examples.
@@ -55,7 +57,7 @@ def normalize_text(text: str) -> str:
 def tokenize(text: str, remove_stopwords: bool = True) -> list[str]:
     """Extract normalized, stemmed alphanumeric tokens."""
     normalized = _MONEY_RE.sub(" preco ", normalize_text(text))
-    tokens = _TOKEN_RE.findall(_GREETING_PHRASES_RE.sub(" ", normalized))
+    tokens = _TOKEN_RE.findall(_PHRASES_RE.sub(" ", normalized))
     if remove_stopwords:
         tokens = [tok for tok in tokens if len(tok) > 1 and tok not in _STOPWORDS] or tokens
     stems = [stem(tok) for tok in tokens]

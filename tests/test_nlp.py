@@ -65,7 +65,9 @@ def test_polite_wording_leaves_only_the_subject(polite):
     assert tokenize(polite) == ["rollback"]
 
 
-def test_greeting_words_survive_outside_a_greeting():
+def test_words_of_a_phrase_survive_outside_it():
+    assert tokenize("Quanto tempo leva?") == [stem("leva")]
+    assert tokenize("tempo médio") == [stem("tempo"), stem("medio")]
     assert tokenize("primeiro dia útil") == [stem("primeiro"), "dia", stem("util")]
 
 
