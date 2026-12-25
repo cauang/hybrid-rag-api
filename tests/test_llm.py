@@ -135,6 +135,16 @@ def test_answers_found_while_the_embedder_was_down_are_not_cached(make_settings)
     assert pipeline.answer(QUESTION).cached is True
 
 
+def test_pipeline_applies_the_configured_term_coverage(make_settings):
+    def sources(threshold: float) -> int:
+        pipeline = RAGPipeline(make_settings(min_term_coverage=threshold))
+        pipeline.ingest_directory()
+        return len(pipeline.answer("rollback").sources)
+
+    assert sources(1.0) == 1
+    assert sources(1.01) == 0
+
+
 def test_pipeline_applies_the_configured_dense_threshold(make_settings):
     def sources(threshold: float) -> int:
         pipeline = RAGPipeline(
